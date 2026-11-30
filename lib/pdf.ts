@@ -5,7 +5,7 @@ import { annotationBounds, defaultTitleStyle, formatAcLoopLabel, pdfFontFamily }
 import { calculateCabinetLayout, calculateLayoutMetrics } from "@/lib/calculations";
 import { getRainbowModuleColor } from "@/lib/colors";
 import { generatePortMapping } from "@/lib/mapping";
-import { placedScale } from "@/lib/placement";
+import { placedScale, placedSize } from "@/lib/placement";
 import { effectiveSheet, normalizeSheet, pageFrames, pageSizeMm, readableScalePercent, worldPerPdfMm } from "@/lib/sheet";
 import type { CanvasAnnotation, CanvasImage, LedWallProject } from "@/types/project";
 
@@ -110,7 +110,19 @@ export function exportProjectPdf(project: LedWallProject, options: PdfExportOpti
     drawPdfImages(doc, project.images ?? [], originX, originY, pdfScale);
     doc.restoreGraphicsState();
     drawPageBorder(doc, sheet.margin);
-    if (options.showHeader) drawSheetHeader(doc, project, sheet.margin, pageWidth);
+    if (options.showHeader) {
+      const onPage = framed.placedProjects.filter((placed) => {
+        const size = placedSize(placed);
+        return placed.x < frame.x + frame.width && placed.x + size.width > frame.x && placed.y < frame.y + frame.height && placed.y + size.height > frame.y;
+      });
+      drawSheetHeader(
+        doc,
+        project,
+        sheet.margin,
+        pageWidth,
+        onPage.map((placed) => `${placed.name}: ${layoutCalculation(placed.project)}`)
+      );
+    }
     if (options.showLegend) drawCompactLegend(doc, project, pageWidth - sheet.margin, Math.max(4, sheet.margin * 0.65));
     drawFooter(doc, index + 1, pageWidth, pageHeight, "");
   });
@@ -407,7 +419,14 @@ function drawAnnotations(doc: jsPDF, annotations: CanvasAnnotation[], x: number,
   });
 }
 
-function drawSheetHeader(doc: jsPDF, project: LedWallProject, margin: number, pageWidth: number) {
+function layoutCalculation(project: LedWallProject) {
+  const metrics = calculateLayoutMetrics(project.wall, project.module, project.modules);
+  const size = `${project.wall.width} x ${project.wall.height} ${project.wall.unit}`;
+  if (metrics.columns <= 0 || metrics.rows <= 0) return size;
+  return `${size} | ${metrics.columns} x ${metrics.rows} modules | ${metrics.wallPixelWidth} x ${metrics.wallPixelHeight} px`;
+}
+
+function drawSheetHeader(doc: jsPDF, project: LedWallProject, margin: number, pageWidth: number, extraCalculations: string[] = []) {
   const style = { ...defaultTitleStyle, ...project.titleStyle };
   const y = Math.max(4, margin * 0.62);
   doc.setFont(pdfFontFamily(style.fontFamily), "bold");
@@ -421,6 +440,30 @@ function drawSheetHeader(doc: jsPDF, project: LedWallProject, margin: number, pa
   doc.setFontSize(Math.min(style.fontSize, 11));
   const title = doc.splitTextToSize(project.projectName || "Untitled LED Wall", Math.max(40, pageWidth * 0.46)) as string[];
   doc.text(title[0] ?? "", margin + 42, y);
+  const main = layoutCalculation(project);
+  const lines = extraCalculations.length > 0 ? [`${project.projectName || "This project"}: ${main}`, ...extraCalculations] : [main];
+  drawCalculationLines(doc, lines, margin, y, pageWidth);
+}
+
+function drawCalculationLines(doc: jsPDF, lines: string[], margin: number, titleBaseline: number, pageWidth: number) {
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7);
+  doc.setTextColor(71, 85, 105);
+  const maxWidth = Math.max(40, pageWidth - margin * 2);
+  const wrapped = lines.flatMap((line) => doc.splitTextToSize(line, maxWidth) as string[]);
+  const pageHeight = doc.internal.pageSize.getHeight();
+  let top = titleBaseline + 3.2;
+  const topLimit = margin > 0 ? margin - 1 : titleBaseline;
+  const overflow: string[] = [];
+  wrapped.forEach((line) => {
+    if (margin >= 8 && top <= topLimit) {
+      doc.text(line, margin, top);
+      top += 3.1;
+    } else overflow.push(line);
+  });
+  overflow.forEach((line, index) => {
+    doc.text(line, margin, pageHeight - 9 - (overflow.length - 1 - index) * 3.1);
+  });
 }
 
 function drawCompactLegend(doc: jsPDF, project: LedWallProject, right: number, y: number) {

@@ -95,6 +95,8 @@ export interface CanvasAnnotation {
   strokeWidth: number;
 }
 
+export type CanvasPlacement = "same-page" | "next-page";
+
 export interface CanvasProjectDraft {
   name: string;
   unit: Unit;
@@ -106,6 +108,7 @@ export interface CanvasProjectDraft {
   pixelHeight: number;
   cabinetWidth: number;
   cabinetHeight: number;
+  placement: CanvasPlacement;
 }
 
 export interface WallSettings {

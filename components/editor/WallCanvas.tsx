@@ -34,6 +34,8 @@ export function WallCanvas() {
   const imageCache = useRef(new Map<string, HTMLImageElement>());
   const renderRef = useRef<() => void>(() => undefined);
   const [cursorWorld, setCursorWorld] = useState<Point>({ x: 0, y: 0 });
+  const [canvasCursor, setCanvasCursor] = useState("crosshair");
+  const [handleHover, setHandleHover] = useState<string | null>(null);
   const [snapGuides, setSnapGuides] = useState<SnapGuides>({ xs: [], ys: [] });
   const objectDrag = useRef<{
     kind: "annotation" | "image" | "placed" | "placed-resize" | "main" | "main-resize";
@@ -159,7 +161,7 @@ export function WallCanvas() {
       selectedPlacedId ? null : selectedPowerCabinetId
     );
     ctx.restore();
-    if (selectedMainWall && mainBox.width > 0 && mainBox.height > 0) {
+    if ((selectedMainWall || handleHover === "main") && mainBox.width > 0 && mainBox.height > 0) {
       strokeWorldRect(ctx, mainBox.x, mainBox.y, mainBox.width, mainBox.height, view.zoom);
       drawResizeHandles(ctx, mainBox.x, mainBox.y, mainBox.width, mainBox.height, view.zoom);
     }
@@ -181,7 +183,7 @@ export function WallCanvas() {
       );
       drawAnnotations(ctx, placed.project.annotations ?? [], editing ? selectedAnnotationId : null, view.zoom * scale);
       ctx.restore();
-      if (placed.id === selectedPlacedId) {
+      if (placed.id === selectedPlacedId || handleHover === placed.id) {
         const size = placedSize(placed);
         strokeWorldRect(ctx, placed.x, placed.y, size.width, size.height, view.zoom);
         drawResizeHandles(ctx, placed.x, placed.y, size.width, size.height, view.zoom);
@@ -259,10 +261,9 @@ export function WallCanvas() {
   }
 
   function hitTestMainHandle(world: Point) {
-    if (!selectedMainWall) return null;
     const box = mainWallBox(project);
     if (box.width <= 0 || box.height <= 0) return null;
-    const reach = Math.max(14 / view.zoom, 8);
+    const reach = handleReach(view.zoom);
     const corners: Array<{ corner: ResizeCorner; x: number; y: number }> = [
       { corner: "nw", x: box.x, y: box.y },
       { corner: "ne", x: box.x + box.width, y: box.y },
@@ -341,7 +342,7 @@ export function WallCanvas() {
   }
 
   function hitTestPlacedHandle(world: Point) {
-    const reach = Math.max(14 / view.zoom, 8);
+    const reach = handleReach(view.zoom);
     const ordered = [...project.placedProjects].reverse();
     const selected = ordered.find((placed) => placed.id === selectedPlacedId);
     const candidates = selected ? [selected, ...ordered.filter((placed) => placed.id !== selected.id)] : ordered;
@@ -505,10 +506,11 @@ export function WallCanvas() {
     const resizing =
       objectDrag.current?.kind === "placed-resize" || objectDrag.current?.kind === "main-resize" ? objectDrag.current.corner : null;
     const hoverHandle = !resizing && activeTool === "select" ? hitTestPlacedHandle(hoverWorld) ?? hitTestMainHandle(hoverWorld) : null;
-    if (canvasRef.current) {
-      const corner = resizing ?? hoverHandle?.corner;
-      canvasRef.current.style.cursor = corner ? resizeCursor(corner) : "";
-    }
+    const corner = resizing ?? hoverHandle?.corner ?? null;
+    const nextCursor = corner ? resizeCursor(corner) : activeTool === "pan" ? "grab" : activeTool === "text" ? "text" : "crosshair";
+    setCanvasCursor((current) => (current === nextCursor ? current : nextCursor));
+    const nextHover = hoverHandle && "placed" in hoverHandle ? hoverHandle.placed.id : hoverHandle ? "main" : null;
+    setHandleHover((current) => (current === nextHover ? current : nextHover));
     const previous = lastPointer.current;
     if (!dragStart.current || !previous) return;
 
@@ -764,11 +766,14 @@ export function WallCanvas() {
     <div ref={wrapperRef} className="relative h-full min-h-0 overflow-hidden rounded-xl border border-slate-700/80 bg-slate-950 shadow-2xl">
       <canvas
         ref={canvasRef}
-        className={
-          activeTool === "pan" ? "h-full w-full cursor-grab" : activeTool === "text" ? "h-full w-full cursor-text" : "h-full w-full cursor-crosshair"
-        }
+        className="h-full w-full"
+        style={{ cursor: canvasCursor }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
+        onPointerLeave={() => {
+          setCanvasCursor(activeTool === "pan" ? "grab" : activeTool === "text" ? "text" : "crosshair");
+          setHandleHover(null);
+        }}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         onWheel={handleWheel}
@@ -867,8 +872,12 @@ function drawPageGuides(ctx: CanvasRenderingContext2D, frames: ReturnType<typeof
   });
 }
 
+function handleReach(zoom: number) {
+  return Math.max(22 / zoom, 12);
+}
+
 function drawResizeHandles(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, zoom: number) {
-  const size = Math.max(14 / zoom, 8);
+  const size = Math.max(16 / zoom, 10);
   const corners = [
     [x, y],
     [x + width, y],

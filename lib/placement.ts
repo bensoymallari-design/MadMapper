@@ -28,6 +28,61 @@ export function placedSize(placed: PlacedProject) {
   };
 }
 
+/**
+ * Put a new wall on a page that already has other walls.
+ * A clear gap to the right or below wins. When the page is already full,
+ * the wall sits in the bottom-right at about half size so both stay visible.
+ */
+export function placeOnSamePage(
+  wallWidth: number,
+  wallHeight: number,
+  frame: PageFrame,
+  obstacles: Array<{ x: number; y: number; width: number; height: number }>
+) {
+  const origin = contentOrigin(frame);
+  const contentW = Math.max(frame.width - frame.margin * 2, 1);
+  const contentH = Math.max(frame.height - frame.margin * 2, 1);
+  const right = origin.x + contentW;
+  const bottom = origin.y + contentH;
+  const wallW = Math.max(wallWidth, 1);
+  const wallH = Math.max(wallHeight, 1);
+  const slots = obstacles.flatMap((box) => [
+    { x: box.x + box.width, y: origin.y, maxW: right - (box.x + box.width), maxH: contentH },
+    { x: origin.x, y: box.y + box.height, maxW: contentW, maxH: bottom - (box.y + box.height) }
+  ]);
+  let best: { x: number; y: number; scale: number; area: number } | null = null;
+  for (const slot of slots) {
+    if (slot.maxW < 40 || slot.maxH < 40) continue;
+    const scale = Math.min(20, Math.max(0.05, Math.min(slot.maxW / wallW, slot.maxH / wallH, 1)));
+    const width = wallW * scale;
+    const height = wallH * scale;
+    if (overlapsHeavily(slot.x, slot.y, width, height, obstacles)) continue;
+    const area = width * height;
+    if (!best || area > best.area) best = { x: slot.x, y: slot.y, scale, area };
+  }
+  if (best) return { x: best.x, y: best.y, scale: best.scale };
+
+  const scale = Math.min(20, Math.max(0.05, Math.min((contentW * 0.48) / wallW, (contentH * 0.48) / wallH, 1)));
+  return { x: right - wallW * scale, y: bottom - wallH * scale, scale };
+}
+
+function overlapsHeavily(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  obstacles: Array<{ x: number; y: number; width: number; height: number }>
+) {
+  const area = width * height;
+  if (area <= 0) return false;
+  for (const obstacle of obstacles) {
+    const overlapW = Math.min(x + width, obstacle.x + obstacle.width) - Math.max(x, obstacle.x);
+    const overlapH = Math.min(y + height, obstacle.y + obstacle.height) - Math.max(y, obstacle.y);
+    if (overlapW > 0 && overlapH > 0 && (overlapW * overlapH) / area > 0.35) return true;
+  }
+  return false;
+}
+
 /** Scale a project so it fills the page's printable area, aligned to the margin. */
 export function fitPlacedInFrame(wallWidth: number, wallHeight: number, frame: PageFrame) {
   const origin = contentOrigin(frame);

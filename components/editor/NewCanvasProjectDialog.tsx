@@ -50,7 +50,7 @@ export function NewCanvasProjectDialog({ open, onClose }: NewCanvasProjectDialog
           <div>
             <h2 className="text-lg font-semibold text-sky-50">New project on this canvas</h2>
             <p className="mt-1 text-sm text-slate-400">
-              The new wall is fitted to the next page and lined up with the margin. Drag it, or drag a corner to resize it.
+              Add another wall to this canvas. Choose the same page or its own page, then drag it or a corner to resize it.
             </p>
           </div>
           <Button size="icon" variant="ghost" onClick={onClose}>
@@ -62,6 +62,27 @@ export function NewCanvasProjectDialog({ open, onClose }: NewCanvasProjectDialog
           <FieldGroup label="Project name">
             <TextInput value={draft.name} onChange={(event) => update({ name: event.target.value })} />
           </FieldGroup>
+          <div>
+            <div className="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-sky-200">Where to place it</div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => update({ placement: "same-page" })}
+                className={`rounded-lg border px-3 py-2 text-left text-xs ${draft.placement === "same-page" ? "border-sky-400 bg-sky-950/50 text-sky-100" : "border-slate-700 bg-slate-950/40 text-slate-300"}`}
+              >
+                <span className="block font-semibold">Same page</span>
+                <span className="mt-1 block text-slate-400">Share the page that already holds the current wall.</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => update({ placement: "next-page" })}
+                className={`rounded-lg border px-3 py-2 text-left text-xs ${draft.placement === "next-page" ? "border-sky-400 bg-sky-950/50 text-sky-100" : "border-slate-700 bg-slate-950/40 text-slate-300"}`}
+              >
+                <span className="block font-semibold">Separate page</span>
+                <span className="mt-1 block text-slate-400">Fit it onto the next page, lined up with the margin.</span>
+              </button>
+            </div>
+          </div>
           <div>
             <div className="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-sky-200">1. Module size</div>
             <div className="grid grid-cols-2 gap-3">
@@ -147,6 +168,7 @@ function draftFromProject(project: { projectName: string; placedProjects: unknow
     pixelWidth: project.module.pixelWidth,
     pixelHeight: project.module.pixelHeight,
     cabinetWidth: project.cabinet.width,
-    cabinetHeight: project.cabinet.height
+    cabinetHeight: project.cabinet.height,
+    placement: "next-page"
   };
 }

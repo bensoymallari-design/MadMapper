@@ -170,8 +170,8 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
         </div>
 
         <div className="mt-4 rounded-xl border border-slate-700 bg-slate-950/70 p-3 text-xs text-slate-400">
-          The PDF uses the same pages and margin shown on the canvas. Cabinet names, receiver routes, and AC loops stay on the sheet. Images,
-          lines, and extra projects export on the page that contains them.
+          The PDF uses the same pages and margin shown on the canvas. The header includes the wall size, module count, and pixel resolution
+          from the calculated layout, including extra walls on that page. Cabinet names, receiver routes, and AC loops stay on the sheet.
         </div>
 
         <div className="mt-5 flex justify-end gap-2">

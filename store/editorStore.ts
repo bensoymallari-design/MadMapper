@@ -5,7 +5,7 @@ import { defaultTitleStyle, measureTextAnnotation } from "@/lib/annotations";
 import { calculateCabinetLayout } from "@/lib/calculations";
 import { buildLabel, findCabinetForModule, getModulesInCabinet, orderModulesForCabinet, parseLabelRange } from "@/lib/labeling";
 import { generatePortMapping } from "@/lib/mapping";
-import { fitPlacedInFrame, frameContaining, mainWallBox, placedSize } from "@/lib/placement";
+import { fitPlacedInFrame, frameContaining, mainWallBox, placeOnSamePage, placedSize } from "@/lib/placement";
 import { createSampleProject, parseProject, regenerateModuleGeometry, serializeProject } from "@/lib/project";
 import { effectiveSheet, normalizeSheet, pageFrames, pagesToCover } from "@/lib/sheet";
 import type {
@@ -487,7 +487,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     });
     let placedId = "";
     setWithHistory(set, get, (project) => {
-      const placed = withPlacedProject(project, placedProject, placedProject.projectName);
+      const placed = withPlacedProject(project, placedProject, placedProject.projectName, draft.placement);
       placedId = placed.id;
       return placed.project;
     }, "root");
@@ -944,13 +944,48 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     })
 }));
 
-function withPlacedProject(project: LedWallProject, placedProject: LedWallProject, name: string) {
+function withPlacedProject(
+  project: LedWallProject,
+  placedProject: LedWallProject,
+  name: string,
+  placement: "same-page" | "next-page" = "next-page"
+) {
   const fitted = effectiveSheet(project);
+  const id = `placed-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const nested = { ...placedProject, placedProjects: [], images: [] };
+  if (placement === "same-page") {
+    const frames = pageFrames({ ...project, sheet: fitted });
+    const main = mainWallBox(project);
+    const frame = frameContaining(frames, main.x + main.width / 2, main.y + main.height / 2);
+    const obstacles = [
+      main,
+      ...project.placedProjects
+        .filter((placed) => {
+          const size = placedSize(placed);
+          const centerX = placed.x + size.width / 2;
+          const centerY = placed.y + size.height / 2;
+          return centerX >= frame.x && centerY >= frame.y && centerX <= frame.x + frame.width && centerY <= frame.y + frame.height;
+        })
+        .map((placed) => {
+          const size = placedSize(placed);
+          return { x: placed.x, y: placed.y, width: size.width, height: size.height };
+        })
+    ];
+    const spot = placeOnSamePage(placedProject.wall.width, placedProject.wall.height, frame, obstacles);
+    return {
+      id,
+      project: {
+        ...project,
+        sheet: normalizeSheet({ ...fitted, showGuides: true, lockOrientation: true }),
+        placedProjects: [...project.placedProjects, { id, name, x: spot.x, y: spot.y, scale: spot.scale, project: nested }],
+        updatedAt: new Date().toISOString()
+      }
+    };
+  }
   const pageCount = Math.max(fitted.pageCount, project.placedProjects.length + 2);
   const frames = pageFrames({ ...project, sheet: { ...fitted, pageCount, lockOrientation: true } });
   const index = Math.min(project.placedProjects.length + 1, frames.length - 1);
   const fittedPlacement = fitPlacedInFrame(placedProject.wall.width, placedProject.wall.height, frames[index]);
-  const id = `placed-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   return {
     id,
     project: {
@@ -962,7 +997,7 @@ function withPlacedProject(project: LedWallProject, placedProject: LedWallProjec
           id,
           name,
           ...fittedPlacement,
-          project: { ...placedProject, placedProjects: [], images: [] }
+          project: nested
         }
       ],
       updatedAt: new Date().toISOString()

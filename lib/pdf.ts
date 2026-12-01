@@ -6,7 +6,7 @@ import { calculateCabinetLayout, calculateLayoutMetrics } from "@/lib/calculatio
 import { getRainbowModuleColor } from "@/lib/colors";
 import { generatePortMapping } from "@/lib/mapping";
 import { placedScale, placedSize } from "@/lib/placement";
-import { effectiveSheet, normalizeSheet, pageFrames, pageSizeMm, readableScalePercent, worldPerPdfMm } from "@/lib/sheet";
+import { contentBounds, effectiveSheet, normalizeSheet, pageFrames, pageSizeMm, readableScalePercent, usableMargin, worldPerPdfMm } from "@/lib/sheet";
 import type { CanvasAnnotation, CanvasImage, LedWallProject } from "@/types/project";
 
 export type PdfPageSize = "a4" | "a3" | "a2" | "a1" | "custom";
@@ -62,7 +62,8 @@ export function exportProjectPdf(project: LedWallProject, options: PdfExportOpti
   const framed = { ...project, sheet };
   const frames = pageFrames(framed);
   const page = pageSizeMm(sheet);
-  const pdfScale = 1 / worldPerPdfMm(framed);
+  const fittedContent = sheet.scaleMode === "fit" && frames.length === 1 ? fitContentOnPage(framed, sheet) : null;
+  const pdfScale = fittedContent?.pdfScale ?? 1 / worldPerPdfMm(framed);
   const format: [number, number] = [page.width, page.height];
   // Match the orientation to the format so jsPDF does not swap a landscape page into a tall one.
   const orientation: PdfOrientation = page.width >= page.height ? "landscape" : "portrait";
@@ -80,8 +81,8 @@ export function exportProjectPdf(project: LedWallProject, options: PdfExportOpti
     if (index > 0) doc.addPage(format, orientation);
     const pageWidth = doc.internal.pageSize.getWidth();
     const pageHeight = doc.internal.pageSize.getHeight();
-    const originX = -frame.x * pdfScale;
-    const originY = -frame.y * pdfScale;
+    const originX = fittedContent ? fittedContent.originX : -frame.x * pdfScale;
+    const originY = fittedContent ? fittedContent.originY : -frame.y * pdfScale;
     doc.setLineDashPattern([], 0);
     doc.saveGraphicsState();
     doc.rect(0, 0, pageWidth, pageHeight, null);
@@ -135,6 +136,23 @@ export function exportProjectPdf(project: LedWallProject, options: PdfExportOpti
   }
 
   doc.save(`${project.projectName.replace(/\s+/g, "-").toLowerCase()}-mapping.pdf`);
+}
+
+/** Place the drawn walls against the page margin so a shifted or scaled wall does not leave a blank band. */
+function fitContentOnPage(project: LedWallProject, sheet: ReturnType<typeof effectiveSheet>) {
+  const page = pageSizeMm(sheet);
+  const margin = usableMargin(sheet, page);
+  const bounds = contentBounds(project);
+  const width = Math.max(bounds.maxX - bounds.minX, 1);
+  const height = Math.max(bounds.maxY - bounds.minY, 1);
+  const contentW = Math.max(1, page.width - margin * 2);
+  const contentH = Math.max(1, page.height - margin * 2);
+  const pdfScale = Math.min(contentW / width, contentH / height);
+  return {
+    pdfScale,
+    originX: margin - bounds.minX * pdfScale,
+    originY: margin - bounds.minY * pdfScale
+  };
 }
 
 function resolveFormat(options: PdfExportOptions): PdfPageSize | [number, number] {

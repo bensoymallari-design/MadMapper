@@ -203,7 +203,7 @@ export function pagesToCover(project: LedWallProject) {
   };
 }
 
-function usableMargin(sheet: SheetSettings, page: { width: number; height: number }) {
+export function usableMargin(sheet: SheetSettings, page: { width: number; height: number }) {
   return Math.min(sheet.margin, page.width / 2 - 1, page.height / 2 - 1);
 }
 

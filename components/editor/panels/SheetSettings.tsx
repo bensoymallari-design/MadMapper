@@ -156,7 +156,7 @@ export function SheetSettingsPanel() {
         <button type="button" className="mb-2 block w-full text-left text-xs text-slate-200" onClick={() => selectMainWall(true)}>
           {project.projectName || "This project"}
         </button>
-        <p className="mb-2 text-xs text-slate-500">Click this wall to edit its modules. Drag the name to move it, or a corner to resize.</p>
+        <p className="mb-2 text-xs text-slate-500">Drag the wall to move it. The pointer turns into a move arrow. Drag a corner to resize.</p>
         <div className="grid grid-cols-2 gap-2">
           <FieldGroup label="X">
             <NumberInput allowNegative value={sheet.wallX} onValueChange={(wallX) => updateSheet({ wallX })} />
@@ -201,7 +201,7 @@ export function SheetSettingsPanel() {
                 <button type="button" className="mb-2 block w-full text-left text-xs text-slate-200" onClick={() => selectPlaced(placed.id)}>
                   {placed.name}
                 </button>
-                <p className="mb-2 text-xs text-slate-500">Click the wall to edit its modules and mapping. Drag it onto another page, or drag a corner to resize.</p>
+                <p className="mb-2 text-xs text-slate-500">Drag the wall to move it. The pointer turns into a move arrow. Drag a corner to resize.</p>
                 <div className="grid grid-cols-2 gap-2">
                   <FieldGroup label="X">
                     <NumberInput allowNegative value={placed.x} onValueChange={(x) => updatePlacedProject(placed.id, { x })} />

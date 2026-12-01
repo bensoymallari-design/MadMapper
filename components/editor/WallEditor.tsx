@@ -131,19 +131,19 @@ export function WallEditor() {
                 Open Quick Setup
               </Button>
             </section>
-            <CollapsiblePanel title="Project Files" description="New, open, export JSON" defaultOpen>
+            <CollapsiblePanel title="Project Files" description="New, open, export JSON" accent="cyan" defaultOpen>
               <ProjectManager />
             </CollapsiblePanel>
-            <CollapsiblePanel title="Pages, Projects & Images" description="PDF borders, extra walls, pictures" defaultOpen>
+            <CollapsiblePanel title="Pages, Projects & Images" description="PDF borders, extra walls, pictures" accent="emerald" defaultOpen>
               <SheetSettingsPanel />
             </CollapsiblePanel>
-            <CollapsiblePanel title="Wall & Modules" description="Dimensions, pixels, calculated layout" defaultOpen>
+            <CollapsiblePanel title="Wall & Modules" description="Dimensions, pixels, calculated layout" accent="amber" defaultOpen>
               <WallSettingsPanel />
             </CollapsiblePanel>
-            <CollapsiblePanel title="Mapping, Cabinets & Power" description="Signal routes, AC loops, layers">
+            <CollapsiblePanel title="Mapping, Cabinets & Power" description="Signal routes, AC loops, layers" accent="violet">
               <MappingSettingsPanel />
             </CollapsiblePanel>
-            <CollapsiblePanel title="Color Legend" description="Port and status colors">
+            <CollapsiblePanel title="Color Legend" description="Port and status colors" accent="rose">
               <ColorLegend />
             </CollapsiblePanel>
           </div>

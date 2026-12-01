@@ -334,6 +334,15 @@ export function WallCanvas() {
     return null;
   }
 
+  function hitTestPlacedTitle(world: Point) {
+    const band = Math.max(28 / view.zoom, 18);
+    return [...project.placedProjects].reverse().find((placed) => {
+      const size = placedSize(placed);
+      const titleWidth = Math.min(size.width, Math.max(220 / view.zoom, 80));
+      return world.x >= placed.x && world.x <= placed.x + titleWidth && world.y >= placed.y - band && world.y <= placed.y;
+    });
+  }
+
   function hitTestPlaced(world: Point) {
     return [...project.placedProjects].reverse().find((placed) => {
       const size = placedSize(placed);
@@ -445,6 +454,19 @@ export function WallCanvas() {
         };
         return;
       }
+      const placedTitle = activeTool === "select" ? hitTestPlacedTitle(world) : undefined;
+      if (placedTitle) {
+        selectPlaced(placedTitle.id);
+        objectDrag.current = {
+          kind: "placed",
+          id: placedTitle.id,
+          originX: placedTitle.x,
+          originY: placedTitle.y,
+          startWorld: world,
+          pushedHistory: false
+        };
+        return;
+      }
       const mainHandle = activeTool === "select" ? hitTestMainHandle(world) : null;
       if (mainHandle) {
         const anchor = mainAnchor(mainHandle.corner);
@@ -472,7 +494,8 @@ export function WallCanvas() {
         };
         return;
       }
-      if (activeTool === "select" && selectedMainWall && hitTestMainBody(world)) {
+      if (activeTool === "select" && hitTestMainBody(world)) {
+        selectMainWall(true);
         objectDrag.current = {
           kind: "main",
           id: "main",
@@ -507,7 +530,21 @@ export function WallCanvas() {
       objectDrag.current?.kind === "placed-resize" || objectDrag.current?.kind === "main-resize" ? objectDrag.current.corner : null;
     const hoverHandle = !resizing && activeTool === "select" ? hitTestPlacedHandle(hoverWorld) ?? hitTestMainHandle(hoverWorld) : null;
     const corner = resizing ?? hoverHandle?.corner ?? null;
-    const nextCursor = corner ? resizeCursor(corner) : activeTool === "pan" ? "grab" : activeTool === "text" ? "text" : "crosshair";
+    const draggingWall = objectDrag.current?.kind === "main" || objectDrag.current?.kind === "placed";
+    const overWall =
+      activeTool === "select" &&
+      (hitTestMainTitle(hoverWorld) || hitTestMainBody(hoverWorld) || Boolean(hitTestPlaced(hoverWorld)) || Boolean(hitTestPlacedTitle(hoverWorld)));
+    const nextCursor = corner
+      ? resizeCursor(corner)
+      : draggingWall
+        ? "grabbing"
+        : overWall
+          ? "move"
+          : activeTool === "pan"
+            ? "grab"
+            : activeTool === "text"
+              ? "text"
+              : "crosshair";
     setCanvasCursor((current) => (current === nextCursor ? current : nextCursor));
     const nextHover = hoverHandle && "placed" in hoverHandle ? hoverHandle.placed.id : hoverHandle ? "main" : null;
     setHandleHover((current) => (current === nextHover ? current : nextHover));
@@ -787,7 +824,7 @@ export function WallCanvas() {
               ? "Drag to draw a line. Change the color and thickness in Annotations."
             : activeTool === "shape"
               ? "Drag to draw the selected shape."
-              : "Click a wall to edit its modules. Drag it onto another page, or drag a corner to resize."}
+              : "Drag a wall to move it. The pointer turns into a move arrow. Drag a corner to resize."}
         </div>
       </div>
     </div>

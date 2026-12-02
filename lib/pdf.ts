@@ -29,6 +29,7 @@ export interface PdfExportOptions {
   showPower: boolean;
   showAnnotations: boolean;
   detailPages: boolean;
+  showWatermark: boolean;
 }
 
 interface DiagramOptions {
@@ -62,7 +63,8 @@ export function exportProjectPdf(project: LedWallProject, options: PdfExportOpti
   const framed = { ...project, sheet };
   const frames = pageFrames(framed);
   const page = pageSizeMm(sheet);
-  const fittedContent = sheet.scaleMode === "fit" && frames.length === 1 ? fitContentOnPage(framed, sheet, options.showDimensions) : null;
+  const fittedContent =
+    sheet.scaleMode === "fit" && frames.length === 1 ? fitContentOnPage(framed, sheet, options.showDimensions, options.showWatermark) : null;
   const pdfScale = fittedContent?.pdfScale ?? 1 / worldPerPdfMm(framed);
   const format: [number, number] = [page.width, page.height];
   // Match the orientation to the format so jsPDF does not swap a landscape page into a tall one.
@@ -110,7 +112,8 @@ export function exportProjectPdf(project: LedWallProject, options: PdfExportOpti
     if (options.showAnnotations) drawAnnotations(doc, project.annotations ?? [], originX, originY, pdfScale);
     drawPdfImages(doc, project.images ?? [], originX, originY, pdfScale);
     doc.restoreGraphicsState();
-    drawNameMark(doc, pageWidth);
+    const headerBaseline = options.showWatermark ? 11.2 : 6.2;
+    if (options.showWatermark) drawNameMark(doc, pageWidth);
     if (options.showHeader) {
       const onPage = framed.placedProjects.filter((placed) => {
         const size = placedSize(placed);
@@ -121,10 +124,11 @@ export function exportProjectPdf(project: LedWallProject, options: PdfExportOpti
         project,
         sheet.margin,
         pageWidth,
-        onPage.map((placed) => `${placed.name}: ${layoutCalculation(placed.project)}`)
+        onPage.map((placed) => `${placed.name}: ${layoutCalculation(placed.project)}`),
+        headerBaseline
       );
     }
-    if (options.showLegend) drawCompactLegend(doc, project, pageWidth - sheet.margin, 11.2);
+    if (options.showLegend) drawCompactLegend(doc, project, pageWidth - sheet.margin, headerBaseline);
     drawFooter(doc, index + 1, pageWidth, pageHeight, "");
   });
 
@@ -142,13 +146,13 @@ export function exportProjectPdf(project: LedWallProject, options: PdfExportOpti
  * Fit the walls inside the page, leaving the top clear for the name and title
  * and the left clear for the dimension label.
  */
-function fitContentOnPage(project: LedWallProject, sheet: ReturnType<typeof effectiveSheet>, showDimensions: boolean) {
+function fitContentOnPage(project: LedWallProject, sheet: ReturnType<typeof effectiveSheet>, showDimensions: boolean, showWatermark: boolean) {
   const page = pageSizeMm(sheet);
   const margin = usableMargin(sheet, page);
   const bounds = contentBounds(project);
   const width = Math.max(bounds.maxX - bounds.minX, 1);
   const height = Math.max(bounds.maxY - bounds.minY, 1);
-  const top = Math.max(margin, showDimensions ? 26 : 18);
+  const top = Math.max(margin, (showDimensions ? 20 : 12) + (showWatermark ? 6 : 0));
   const left = Math.max(margin, showDimensions ? 18 : margin);
   const contentW = Math.max(1, page.width - left - margin);
   const contentH = Math.max(1, page.height - top - margin);
@@ -483,9 +487,16 @@ function drawNameMark(doc: jsPDF, pageWidth: number) {
   }
 }
 
-function drawSheetHeader(doc: jsPDF, project: LedWallProject, margin: number, pageWidth: number, extraCalculations: string[] = []) {
+function drawSheetHeader(
+  doc: jsPDF,
+  project: LedWallProject,
+  margin: number,
+  pageWidth: number,
+  extraCalculations: string[] = [],
+  baseline = 11.2
+) {
   const style = { ...defaultTitleStyle, ...project.titleStyle };
-  const y = 11.2;
+  const y = baseline;
   doc.setFont(pdfFontFamily(style.fontFamily), "bold");
   doc.setFontSize(8);
   doc.setTextColor(3, 105, 161);
@@ -594,7 +605,7 @@ function addDetailPages(
 
   for (let start = 0; start < columns; start += columnsPerPage) {
     doc.addPage(format, options.orientation);
-    drawNameMark(doc, pageWidth);
+    if (options.showWatermark) drawNameMark(doc, pageWidth);
     doc.setTextColor(224, 242, 254);
     doc.setFontSize(14);
     doc.text(`Module Detail Columns ${start}-${Math.min(columns - 1, start + columnsPerPage - 1)}`, 14, 16);

@@ -56,8 +56,8 @@ export function SheetSettingsPanel() {
   return (
     <section className="space-y-3">
       <p className="text-xs text-slate-400">
-        Page borders match the PDF. The inner line is the margin, so anything inside it prints on that page. A new project is fitted to
-        that area. Drag it to move, or drag a corner to resize. Edges snap to the margin and to other walls.
+        The blue lines are guides on the canvas only and are not printed. The inner line is the margin, so anything inside it stays on that
+        page. A new project is fitted to that area. Drag it to move, or drag a corner to resize. Edges snap to the margin and to other walls.
       </p>
       <div className="grid grid-cols-2 gap-2">
         <FieldGroup label="Page size">

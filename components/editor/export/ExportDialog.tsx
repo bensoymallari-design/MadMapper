@@ -170,8 +170,8 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
         </div>
 
         <div className="mt-4 rounded-xl border border-slate-700 bg-slate-950/70 p-3 text-xs text-slate-400">
-          Fit on page 1 pulls the walls up to the page margin, so a moved or scaled wall does not leave a blank band. The header includes
-          the wall size, module count, and pixel resolution. Cabinet names, receiver routes, and AC loops stay on the sheet.
+          Fit on page 1 keeps the walls clear of the title. Dimension lines sit just outside the wall, with the width above it and the height
+          beside it. JHON JUBEN MALLARI is marked at the top of every page. Cabinet names, receiver routes, and AC loops stay on the sheet.
         </div>
 
         <div className="mt-5 flex justify-end gap-2">

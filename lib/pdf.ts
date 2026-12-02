@@ -62,7 +62,7 @@ export function exportProjectPdf(project: LedWallProject, options: PdfExportOpti
   const framed = { ...project, sheet };
   const frames = pageFrames(framed);
   const page = pageSizeMm(sheet);
-  const fittedContent = sheet.scaleMode === "fit" && frames.length === 1 ? fitContentOnPage(framed, sheet) : null;
+  const fittedContent = sheet.scaleMode === "fit" && frames.length === 1 ? fitContentOnPage(framed, sheet, options.showDimensions) : null;
   const pdfScale = fittedContent?.pdfScale ?? 1 / worldPerPdfMm(framed);
   const format: [number, number] = [page.width, page.height];
   // Match the orientation to the format so jsPDF does not swap a landscape page into a tall one.
@@ -110,7 +110,7 @@ export function exportProjectPdf(project: LedWallProject, options: PdfExportOpti
     if (options.showAnnotations) drawAnnotations(doc, project.annotations ?? [], originX, originY, pdfScale);
     drawPdfImages(doc, project.images ?? [], originX, originY, pdfScale);
     doc.restoreGraphicsState();
-    drawPageBorder(doc, sheet.margin);
+    drawNameMark(doc, pageWidth);
     if (options.showHeader) {
       const onPage = framed.placedProjects.filter((placed) => {
         const size = placedSize(placed);
@@ -124,7 +124,7 @@ export function exportProjectPdf(project: LedWallProject, options: PdfExportOpti
         onPage.map((placed) => `${placed.name}: ${layoutCalculation(placed.project)}`)
       );
     }
-    if (options.showLegend) drawCompactLegend(doc, project, pageWidth - sheet.margin, Math.max(4, sheet.margin * 0.65));
+    if (options.showLegend) drawCompactLegend(doc, project, pageWidth - sheet.margin, 11.2);
     drawFooter(doc, index + 1, pageWidth, pageHeight, "");
   });
 
@@ -138,20 +138,25 @@ export function exportProjectPdf(project: LedWallProject, options: PdfExportOpti
   doc.save(`${project.projectName.replace(/\s+/g, "-").toLowerCase()}-mapping.pdf`);
 }
 
-/** Place the drawn walls against the page margin so a shifted or scaled wall does not leave a blank band. */
-function fitContentOnPage(project: LedWallProject, sheet: ReturnType<typeof effectiveSheet>) {
+/**
+ * Fit the walls inside the page, leaving the top clear for the name and title
+ * and the left clear for the dimension label.
+ */
+function fitContentOnPage(project: LedWallProject, sheet: ReturnType<typeof effectiveSheet>, showDimensions: boolean) {
   const page = pageSizeMm(sheet);
   const margin = usableMargin(sheet, page);
   const bounds = contentBounds(project);
   const width = Math.max(bounds.maxX - bounds.minX, 1);
   const height = Math.max(bounds.maxY - bounds.minY, 1);
-  const contentW = Math.max(1, page.width - margin * 2);
-  const contentH = Math.max(1, page.height - margin * 2);
+  const top = Math.max(margin, showDimensions ? 26 : 18);
+  const left = Math.max(margin, showDimensions ? 18 : margin);
+  const contentW = Math.max(1, page.width - left - margin);
+  const contentH = Math.max(1, page.height - top - margin);
   const pdfScale = Math.min(contentW / width, contentH / height);
   return {
     pdfScale,
-    originX: margin - bounds.minX * pdfScale,
-    originY: margin - bounds.minY * pdfScale
+    originX: left - bounds.minX * pdfScale,
+    originY: top - bounds.minY * pdfScale
   };
 }
 
@@ -175,14 +180,21 @@ function drawDiagram(
   const wallHeight = project.wall.height * scale;
 
   if (options.showDimensions) {
-    doc.setDrawColor(71, 85, 105);
-    doc.setLineWidth(0.2);
-    doc.setTextColor(51, 65, 85);
-    doc.setFontSize(7);
-    doc.line(x, y - 4, x + wallWidth, y - 4);
-    doc.text(`${project.wall.width} ${project.wall.unit}`, x + wallWidth / 2, y - 5.5, { align: "center" });
-    doc.line(x - 4, y, x - 4, y + wallHeight);
-    doc.text(`${project.wall.height} ${project.wall.unit}`, x - 6, y + wallHeight / 2, { angle: 90, align: "center" });
+    doc.setDrawColor(51, 65, 85);
+    doc.setLineWidth(0.25);
+    doc.setTextColor(15, 23, 42);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7.5);
+    const gap = 5.2;
+    const tick = 1.8;
+    doc.line(x, y - gap, x + wallWidth, y - gap);
+    doc.line(x, y - gap - tick / 2, x, y - gap + tick / 2);
+    doc.line(x + wallWidth, y - gap - tick / 2, x + wallWidth, y - gap + tick / 2);
+    doc.text(`${project.wall.width} ${project.wall.unit}`, x + wallWidth / 2, y - gap - 1.7, { align: "center" });
+    doc.line(x - gap, y, x - gap, y + wallHeight);
+    doc.line(x - gap - tick / 2, y, x - gap + tick / 2, y);
+    doc.line(x - gap - tick / 2, y + wallHeight, x - gap + tick / 2, y + wallHeight);
+    doc.text(`${project.wall.height} ${project.wall.unit}`, x - gap - 2.4, y + wallHeight / 2, { angle: 90, align: "center" });
   }
 
   modules.forEach((module) => {
@@ -444,9 +456,36 @@ function layoutCalculation(project: LedWallProject) {
   return `${size} | ${metrics.columns} x ${metrics.rows} modules | ${metrics.wallPixelWidth} x ${metrics.wallPixelHeight} px`;
 }
 
+const NAME_MARK = "JHON JUBEN MALLARI";
+
+function drawNameMark(doc: jsPDF, pageWidth: number) {
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8);
+  doc.setTextColor(30, 58, 95);
+  const tracking = 0.55;
+  doc.setCharSpace(tracking);
+  let width = doc.getTextWidth(NAME_MARK) + tracking * (NAME_MARK.length - 1);
+  if (width > pageWidth - 28) {
+    doc.setCharSpace(0);
+    width = doc.getTextWidth(NAME_MARK);
+  }
+  const x = (pageWidth - width) / 2;
+  const y = 5.6;
+  doc.text(NAME_MARK, x, y);
+  doc.setCharSpace(0);
+  const ruleY = y + 1.45;
+  const side = Math.min(14, pageWidth * 0.08);
+  if (x - side > side + 6) {
+    doc.setDrawColor(148, 163, 184);
+    doc.setLineWidth(0.2);
+    doc.line(side, ruleY, x - 3.5, ruleY);
+    doc.line(x + width + 3.5, ruleY, pageWidth - side, ruleY);
+  }
+}
+
 function drawSheetHeader(doc: jsPDF, project: LedWallProject, margin: number, pageWidth: number, extraCalculations: string[] = []) {
   const style = { ...defaultTitleStyle, ...project.titleStyle };
-  const y = Math.max(4, margin * 0.62);
+  const y = 11.2;
   doc.setFont(pdfFontFamily(style.fontFamily), "bold");
   doc.setFontSize(8);
   doc.setTextColor(3, 105, 161);
@@ -471,10 +510,10 @@ function drawCalculationLines(doc: jsPDF, lines: string[], margin: number, title
   const wrapped = lines.flatMap((line) => doc.splitTextToSize(line, maxWidth) as string[]);
   const pageHeight = doc.internal.pageSize.getHeight();
   let top = titleBaseline + 3.2;
-  const topLimit = margin > 0 ? margin - 1 : titleBaseline;
+  const topLimit = titleBaseline + 6.4;
   const overflow: string[] = [];
   wrapped.forEach((line) => {
-    if (margin >= 8 && top <= topLimit) {
+    if (top <= topLimit) {
       doc.text(line, margin, top);
       top += 3.1;
     } else overflow.push(line);
@@ -497,19 +536,6 @@ function drawCompactLegend(doc: jsPDF, project: LedWallProject, right: number, y
     doc.setFontSize(7);
     doc.text(port, x + 4, y);
   }
-}
-
-function drawPageBorder(doc: jsPDF, margin: number) {
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const pageHeight = doc.internal.pageSize.getHeight();
-  doc.setLineDashPattern([], 0);
-  doc.setDrawColor(14, 116, 144);
-  doc.setLineWidth(0.45);
-  doc.rect(0.4, 0.4, Math.max(pageWidth - 0.8, 1), Math.max(pageHeight - 0.8, 1));
-  if (margin <= 0) return;
-  doc.setDrawColor(3, 105, 161);
-  doc.setLineWidth(0.3);
-  doc.rect(margin, margin, Math.max(pageWidth - margin * 2, 1), Math.max(pageHeight - margin * 2, 1));
 }
 
 function drawCabinetLabel(doc: jsPDF, label: string, left: number, top: number, width: number, height: number) {
@@ -568,6 +594,7 @@ function addDetailPages(
 
   for (let start = 0; start < columns; start += columnsPerPage) {
     doc.addPage(format, options.orientation);
+    drawNameMark(doc, pageWidth);
     doc.setTextColor(224, 242, 254);
     doc.setFontSize(14);
     doc.text(`Module Detail Columns ${start}-${Math.min(columns - 1, start + columnsPerPage - 1)}`, 14, 16);

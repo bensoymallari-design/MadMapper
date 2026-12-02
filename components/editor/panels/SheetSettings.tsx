@@ -156,7 +156,7 @@ export function SheetSettingsPanel() {
         <button type="button" className="mb-2 block w-full text-left text-xs text-slate-200" onClick={() => selectMainWall(true)}>
           {project.projectName || "This project"}
         </button>
-        <p className="mb-2 text-xs text-slate-500">Drag the wall to move it. The pointer turns into a move arrow. Drag a corner to resize.</p>
+        <p className="mb-2 text-xs text-slate-500">Drag the wall name to move it. Press Esc to leave move mode and select modules. Drag a corner to resize.</p>
         <div className="grid grid-cols-2 gap-2">
           <FieldGroup label="X">
             <NumberInput allowNegative value={sheet.wallX} onValueChange={(wallX) => updateSheet({ wallX })} />
@@ -198,10 +198,17 @@ export function SheetSettingsPanel() {
                 key={placed.id}
                 className={`rounded-lg border p-2 ${placed.id === selectedPlacedId ? "border-sky-400/70 bg-sky-950/40" : "border-slate-800 bg-slate-950/50"}`}
               >
-                <button type="button" className="mb-2 block w-full text-left text-xs text-slate-200" onClick={() => selectPlaced(placed.id)}>
+                <button
+                  type="button"
+                  className="mb-2 block w-full text-left text-xs text-slate-200"
+                  onClick={() => {
+                    selectPlaced(placed.id);
+                    window.dispatchEvent(new CustomEvent("led-wall-arm-move", { detail: placed.id }));
+                  }}
+                >
                   {placed.name}
                 </button>
-                <p className="mb-2 text-xs text-slate-500">Drag the wall to move it. The pointer turns into a move arrow. Drag a corner to resize.</p>
+                <p className="mb-2 text-xs text-slate-500">Drag the wall name to move it. Press Esc to leave move mode and select modules. Drag a corner to resize.</p>
                 <div className="grid grid-cols-2 gap-2">
                   <FieldGroup label="X">
                     <NumberInput allowNegative value={placed.x} onValueChange={(x) => updatePlacedProject(placed.id, { x })} />

@@ -37,6 +37,9 @@ export function WallCanvas() {
   const [canvasCursor, setCanvasCursor] = useState("crosshair");
   const [handleHover, setHandleHover] = useState<string | null>(null);
   const [snapGuides, setSnapGuides] = useState<SnapGuides>({ xs: [], ys: [] });
+  const wallMoveArmed = useRef(false);
+  const moveArmGeneration = useRef(0);
+  const placedMoveArmed = useRef<string | null>(null);
   const objectDrag = useRef<{
     kind: "annotation" | "image" | "placed" | "placed-resize" | "main" | "main-resize";
     id: string;
@@ -102,6 +105,45 @@ export function WallCanvas() {
     window.addEventListener("led-wall-fit", handler);
     return () => window.removeEventListener("led-wall-fit", handler);
   }, [fitWall]);
+
+  useEffect(() => {
+    if (!selectedMainWall) {
+      moveArmGeneration.current += 1;
+      wallMoveArmed.current = false;
+      return;
+    }
+    const generation = moveArmGeneration.current;
+    queueMicrotask(() => {
+      if (moveArmGeneration.current === generation) wallMoveArmed.current = true;
+    });
+  }, [selectedMainWall]);
+
+  useEffect(() => {
+    function leaveDragMode(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      objectDrag.current = null;
+      dragStart.current = null;
+      lastPointer.current = null;
+      hasDragged.current = false;
+      moveArmGeneration.current += 1;
+      wallMoveArmed.current = false;
+      placedMoveArmed.current = null;
+      setSelectionRect(null);
+      setHandleHover(null);
+      setCanvasCursor(activeTool === "pan" ? "grab" : activeTool === "text" ? "text" : "crosshair");
+      selectMainWall(false);
+    }
+    function armPlacedMove(event: Event) {
+      const id = (event as CustomEvent<string>).detail;
+      if (typeof id === "string") placedMoveArmed.current = id;
+    }
+    window.addEventListener("keydown", leaveDragMode);
+    window.addEventListener("led-wall-arm-move", armPlacedMove);
+    return () => {
+      window.removeEventListener("keydown", leaveDragMode);
+      window.removeEventListener("led-wall-arm-move", armPlacedMove);
+    };
+  }, [activeTool, selectMainWall]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -373,6 +415,20 @@ export function WallCanvas() {
     return corner === "nw" || corner === "se" ? "nwse-resize" : "nesw-resize";
   }
 
+  function cursorForHover(world: Point, corner: ResizeCorner | null) {
+    const draggingWall = objectDrag.current?.kind === "main" || objectDrag.current?.kind === "placed";
+    const overMoveHandle = hitTestMainTitle(world) || Boolean(hitTestPlacedTitle(world));
+    const overArmedWall = wallMoveArmed.current && hitTestMainBody(world);
+    const placedUnder = hitTestPlaced(world);
+    const overArmedPlaced = Boolean(placedUnder && placedMoveArmed.current === placedUnder.id);
+    if (corner) return resizeCursor(corner);
+    if (draggingWall) return "grabbing";
+    if (activeTool === "select" && (overMoveHandle || overArmedWall || overArmedPlaced)) return "move";
+    if (activeTool === "pan") return "grab";
+    if (activeTool === "text") return "text";
+    return "crosshair";
+  }
+
   function anchorFor(placed: PlacedProject, corner: ResizeCorner) {
     const size = placedSize(placed);
     if (corner === "nw") return { x: placed.x + size.width, y: placed.y + size.height };
@@ -442,16 +498,18 @@ export function WallCanvas() {
       }
       const placed = hitTestPlaced(world);
       if (placed && activeTool === "select") {
-        selectPlaced(placed.id);
-        objectDrag.current = {
-          kind: "placed",
-          id: placed.id,
-          originX: placed.x,
-          originY: placed.y,
-          fromBody: true,
-          startWorld: world,
-          pushedHistory: false
-        };
+        if (placedMoveArmed.current === placed.id) {
+          selectPlaced(placed.id);
+          objectDrag.current = {
+            kind: "placed",
+            id: placed.id,
+            originX: placed.x,
+            originY: placed.y,
+            fromBody: true,
+            startWorld: world,
+            pushedHistory: false
+          };
+        }
         return;
       }
       const placedTitle = activeTool === "select" ? hitTestPlacedTitle(world) : undefined;
@@ -494,8 +552,7 @@ export function WallCanvas() {
         };
         return;
       }
-      if (activeTool === "select" && hitTestMainBody(world)) {
-        selectMainWall(true);
+      if (activeTool === "select" && selectedMainWall && hitTestMainBody(world)) {
         objectDrag.current = {
           kind: "main",
           id: "main",
@@ -530,22 +587,7 @@ export function WallCanvas() {
       objectDrag.current?.kind === "placed-resize" || objectDrag.current?.kind === "main-resize" ? objectDrag.current.corner : null;
     const hoverHandle = !resizing && activeTool === "select" ? hitTestPlacedHandle(hoverWorld) ?? hitTestMainHandle(hoverWorld) : null;
     const corner = resizing ?? hoverHandle?.corner ?? null;
-    const draggingWall = objectDrag.current?.kind === "main" || objectDrag.current?.kind === "placed";
-    const overWall =
-      activeTool === "select" &&
-      (hitTestMainTitle(hoverWorld) || hitTestMainBody(hoverWorld) || Boolean(hitTestPlaced(hoverWorld)) || Boolean(hitTestPlacedTitle(hoverWorld)));
-    const nextCursor = corner
-      ? resizeCursor(corner)
-      : draggingWall
-        ? "grabbing"
-        : overWall
-          ? "move"
-          : activeTool === "pan"
-            ? "grab"
-            : activeTool === "text"
-              ? "text"
-              : "crosshair";
-    setCanvasCursor((current) => (current === nextCursor ? current : nextCursor));
+    setCanvasCursor(cursorForHover(hoverWorld, corner));
     const nextHover = hoverHandle && "placed" in hoverHandle ? hoverHandle.placed.id : hoverHandle ? "main" : null;
     setHandleHover((current) => (current === nextHover ? current : nextHover));
     const previous = lastPointer.current;
@@ -670,7 +712,15 @@ export function WallCanvas() {
         selectMainWall(false);
         if (hit) selectModule(hit.id, event.ctrlKey || event.metaKey);
         else clearSelection();
+      } else if (drag.kind === "main" || drag.kind === "main-resize") {
+        selectMainWall(false);
       }
+      if (drag.kind === "main" || drag.kind === "main-resize") {
+        moveArmGeneration.current += 1;
+        wallMoveArmed.current = false;
+      }
+      if (drag.kind === "placed" || drag.kind === "placed-resize") placedMoveArmed.current = null;
+      setCanvasCursor(cursorForHover(world, null));
       return;
     }
 
@@ -824,7 +874,7 @@ export function WallCanvas() {
               ? "Drag to draw a line. Change the color and thickness in Annotations."
             : activeTool === "shape"
               ? "Drag to draw the selected shape."
-              : "Drag a wall to move it. The pointer turns into a move arrow. Drag a corner to resize."}
+              : "Drag a wall's name to move it. Press Esc to leave move mode and select modules."}
         </div>
       </div>
     </div>

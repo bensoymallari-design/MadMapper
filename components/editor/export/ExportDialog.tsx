@@ -3,7 +3,7 @@
 import { X } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
-import { FieldGroup, NumberInput, SelectInput } from "@/components/ui/Field";
+import { FieldGroup, NumberInput, SelectInput, TextInput } from "@/components/ui/Field";
 import { exportProjectPdf, type PdfExportOptions, type PdfScaleMode } from "@/lib/pdf";
 import { effectiveSheet, readableScalePercent } from "@/lib/sheet";
 import { generateProjectSvg } from "@/lib/svg";
@@ -14,6 +14,9 @@ interface ExportDialogProps {
   open: boolean;
   onClose: () => void;
 }
+
+const WATERMARK_PASSWORD = "1989";
+const WATERMARK_EMAIL = "jhonjubenmallari@gmail.com";
 
 const initialLayers = {
   showHeader: true,
@@ -29,6 +32,9 @@ const initialLayers = {
 export function ExportDialog({ open, onClose }: ExportDialogProps) {
   const { project, updateSheet } = useEditorStore();
   const [layers, setLayers] = useState(initialLayers);
+  const [watermarkOn, setWatermarkOn] = useState(true);
+  const [watermarkPassword, setWatermarkPassword] = useState("");
+  const [watermarkError, setWatermarkError] = useState(false);
   const sheet = project.sheet;
   const fitted = effectiveSheet(project);
 
@@ -48,7 +54,8 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
       margin: current.sheet.margin,
       scaleMode: current.sheet.scaleMode === "custom" ? "custom" : "fit",
       scalePercent: current.sheet.scalePercent,
-      ...layers
+      ...layers,
+      showWatermark: watermarkOn
     };
     exportProjectPdf(current, options);
   }
@@ -169,9 +176,67 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
           <Toggle label="Column detail pages" checked={layers.detailPages} onChange={(detailPages) => updateLayers({ detailPages })} />
         </div>
 
+        <div className="mt-4 rounded-xl border border-slate-700 bg-slate-950/70 p-3">
+          <div className="text-sm font-medium text-slate-100">Watermark</div>
+          <p className="mt-1 text-xs text-slate-400">
+            JHON JUBEN MALLARI is printed at the top of every PDF page. To remove it, enter the password. For the password, email{" "}
+            <a className="text-sky-300 underline" href={`mailto:${WATERMARK_EMAIL}`}>
+              {WATERMARK_EMAIL}
+            </a>
+            .
+          </p>
+          {watermarkOn ? (
+            <form
+              className="mt-3 flex flex-wrap items-center gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (watermarkPassword.trim() === WATERMARK_PASSWORD) {
+                  setWatermarkOn(false);
+                  setWatermarkError(false);
+                  setWatermarkPassword("");
+                } else {
+                  setWatermarkError(true);
+                }
+              }}
+            >
+              <div className="min-w-36 flex-1">
+                <TextInput
+                  type="password"
+                  value={watermarkPassword}
+                  placeholder="Password"
+                  autoComplete="off"
+                  onChange={(event) => {
+                    setWatermarkPassword(event.target.value);
+                    setWatermarkError(false);
+                  }}
+                />
+              </div>
+              <Button type="submit" size="sm" variant="secondary">
+                Remove watermark
+              </Button>
+            </form>
+          ) : (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-emerald-300">Watermark removed. The next PDF will not include the name.</span>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setWatermarkOn(true);
+                  setWatermarkError(false);
+                }}
+              >
+                Show watermark
+              </Button>
+            </div>
+          )}
+          {watermarkError && <p className="mt-2 text-xs text-rose-300">That password is not correct.</p>}
+        </div>
+
         <div className="mt-4 rounded-xl border border-slate-700 bg-slate-950/70 p-3 text-xs text-slate-400">
           Fit on page 1 keeps the walls clear of the title. Dimension lines sit just outside the wall, with the width above it and the height
-          beside it. JHON JUBEN MALLARI is marked at the top of every page. Cabinet names, receiver routes, and AC loops stay on the sheet.
+          beside it. Cabinet names, receiver routes, and AC loops stay on the sheet.
         </div>
 
         <div className="mt-5 flex justify-end gap-2">

@@ -1,6 +1,7 @@
 import { defaultTitleStyle, formatAcLoopLabel, measureTextAnnotation, wrapText } from "@/lib/annotations";
 import { calculateCabinetLayout, calculateLayoutMetrics } from "@/lib/calculations";
 import { getRainbowModuleColor } from "@/lib/colors";
+import { clipRectToWall } from "@/lib/geometry";
 import { generatePortMapping } from "@/lib/mapping";
 import { pageFrames, sheetBounds } from "@/lib/sheet";
 import type { CanvasAnnotation, LedWallProject } from "@/types/project";
@@ -42,11 +43,13 @@ export function generateProjectSvg(project: LedWallProject) {
 
   const moduleRects = modules
     .map((module) => {
+      const visible = clipRectToWall(module, project.wall);
+      if (!visible) return "";
       const disabled = !module.enabled || module.status === "unused";
-      const x = margin + module.x * scale;
-      const y = margin + module.y * scale;
-      const moduleWidth = module.width * scale;
-      const moduleHeight = module.height * scale;
+      const x = margin + visible.x * scale;
+      const y = margin + visible.y * scale;
+      const moduleWidth = visible.width * scale;
+      const moduleHeight = visible.height * scale;
       const fill = !disabled
         ? project.display.rainbowGradient
           ? getRainbowModuleColor(module, project.wall)
@@ -62,10 +65,11 @@ export function generateProjectSvg(project: LedWallProject) {
 
   const cabinetRects = project.display.showCabinets
     ? cabinets
-        .map(
-          (cabinet) =>
-            `<g><rect x="${margin + cabinet.x * scale}" y="${margin + cabinet.y * scale}" width="${cabinet.width * scale}" height="${cabinet.height * scale}" fill="none" stroke="#f8fafc" stroke-width="1.4"/><text x="${margin + cabinet.x * scale + 5}" y="${margin + cabinet.y * scale + 12}" font-size="9" fill="#f8fafc">Cabinet ${cabinet.index}</text></g>`
-        )
+        .map((cabinet) => {
+          const visible = clipRectToWall(cabinet, project.wall);
+          if (!visible) return "";
+          return `<g><rect x="${margin + visible.x * scale}" y="${margin + visible.y * scale}" width="${visible.width * scale}" height="${visible.height * scale}" fill="none" stroke="#f8fafc" stroke-width="1.4"/><text x="${margin + visible.x * scale + 5}" y="${margin + visible.y * scale + 12}" font-size="9" fill="#f8fafc">Cabinet ${cabinet.index}</text></g>`;
+        })
         .join("")
     : "";
 

@@ -6,6 +6,7 @@ import { NewCanvasProjectDialog } from "@/components/editor/NewCanvasProjectDial
 import { Button } from "@/components/ui/Button";
 import { FieldGroup, NumberInput, SelectInput } from "@/components/ui/Field";
 import { prepareImageFile } from "@/lib/images";
+import { roundMm } from "@/lib/placement";
 import { effectiveSheet, pageFrames, pagesToCover, readableScalePercent } from "@/lib/sheet";
 import { useEditorStore } from "@/store/editorStore";
 import type { SheetSettings } from "@/types/project";
@@ -119,10 +120,10 @@ export function SheetSettingsPanel() {
           </FieldGroup>
         )}
         <FieldGroup label="Wall X">
-          <NumberInput allowNegative value={sheet.wallX} onValueChange={(wallX) => updateSheet({ wallX })} />
+          <NumberInput allowNegative value={roundMm(sheet.wallX)} onValueChange={(wallX) => updateSheet({ wallX: roundMm(wallX) })} />
         </FieldGroup>
         <FieldGroup label="Wall Y">
-          <NumberInput allowNegative value={sheet.wallY} onValueChange={(wallY) => updateSheet({ wallY })} />
+          <NumberInput allowNegative value={roundMm(sheet.wallY)} onValueChange={(wallY) => updateSheet({ wallY: roundMm(wallY) })} />
         </FieldGroup>
       </div>
       {sheet.lockOrientation ? (
@@ -159,10 +160,10 @@ export function SheetSettingsPanel() {
         <p className="mb-2 text-xs text-slate-500">Drag the wall name to move it. Press Esc to leave move mode and select modules. Drag a corner to resize.</p>
         <div className="grid grid-cols-2 gap-2">
           <FieldGroup label="X">
-            <NumberInput allowNegative value={sheet.wallX} onValueChange={(wallX) => updateSheet({ wallX })} />
+            <NumberInput allowNegative value={roundMm(sheet.wallX)} onValueChange={(wallX) => updateSheet({ wallX: roundMm(wallX) })} />
           </FieldGroup>
           <FieldGroup label="Y">
-            <NumberInput allowNegative value={sheet.wallY} onValueChange={(wallY) => updateSheet({ wallY })} />
+            <NumberInput allowNegative value={roundMm(sheet.wallY)} onValueChange={(wallY) => updateSheet({ wallY: roundMm(wallY) })} />
           </FieldGroup>
           <FieldGroup label="Scale %">
             <NumberInput
@@ -211,10 +212,10 @@ export function SheetSettingsPanel() {
                 <p className="mb-2 text-xs text-slate-500">Drag the wall name to move it. Press Esc to leave move mode and select modules. Drag a corner to resize.</p>
                 <div className="grid grid-cols-2 gap-2">
                   <FieldGroup label="X">
-                    <NumberInput allowNegative value={placed.x} onValueChange={(x) => updatePlacedProject(placed.id, { x })} />
+                    <NumberInput allowNegative value={roundMm(placed.x)} onValueChange={(x) => updatePlacedProject(placed.id, { x: roundMm(x) })} />
                   </FieldGroup>
                   <FieldGroup label="Y">
-                    <NumberInput allowNegative value={placed.y} onValueChange={(y) => updatePlacedProject(placed.id, { y })} />
+                    <NumberInput allowNegative value={roundMm(placed.y)} onValueChange={(y) => updatePlacedProject(placed.id, { y: roundMm(y) })} />
                   </FieldGroup>
                   <FieldGroup label="Scale %">
                     <NumberInput

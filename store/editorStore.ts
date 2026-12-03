@@ -5,7 +5,7 @@ import { defaultTitleStyle, measureTextAnnotation } from "@/lib/annotations";
 import { calculateCabinetLayout } from "@/lib/calculations";
 import { buildLabel, findCabinetForModule, getModulesInCabinet, orderModulesForCabinet, parseLabelRange } from "@/lib/labeling";
 import { generatePortMapping } from "@/lib/mapping";
-import { fitPlacedInFrame, frameContaining, mainWallBox, placeOnSamePage, placedSize } from "@/lib/placement";
+import { fitPlacedInFrame, frameContaining, mainWallBox, placeOnSamePage, placedSize, roundMm } from "@/lib/placement";
 import { createSampleProject, parseProject, regenerateModuleGeometry, serializeProject } from "@/lib/project";
 import { effectiveSheet, normalizeSheet, pageFrames, pagesToCover } from "@/lib/sheet";
 import type {
@@ -503,7 +503,13 @@ export const useEditorStore = create<EditorState>((set, get) => ({
           if (placed.id !== id || frames.length === 0) return placed;
           const size = placedSize(placed);
           const frame = frameContaining(frames, placed.x + size.width / 2, placed.y + size.height / 2);
-          return { ...placed, ...fitPlacedInFrame(placed.project.wall.width, placed.project.wall.height, frame) };
+          const fitted = fitPlacedInFrame(placed.project.wall.width, placed.project.wall.height, frame);
+          return {
+            ...placed,
+            x: roundMm(fitted.x),
+            y: roundMm(fitted.y),
+            scale: Math.round(fitted.scale * 1000) / 1000
+          };
         }),
         updatedAt: new Date().toISOString()
       };
@@ -518,7 +524,12 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       const fitted = fitPlacedInFrame(project.wall.width, project.wall.height, frame);
       return {
         ...project,
-        sheet: normalizeSheet({ ...project.sheet, wallX: fitted.x, wallY: fitted.y, wallScale: fitted.scale }),
+        sheet: normalizeSheet({
+          ...project.sheet,
+          wallX: roundMm(fitted.x),
+          wallY: roundMm(fitted.y),
+          wallScale: Math.round(fitted.scale * 1000) / 1000
+        }),
         updatedAt: new Date().toISOString()
       };
     }, "root"),

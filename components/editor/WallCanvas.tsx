@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { drawAnnotation, drawAnnotations, formatAcLoopLabel, hitTestAnnotations } from "@/lib/annotations";
 import { calculateCabinetLayout, calculateLayoutMetrics } from "@/lib/calculations";
 import { getRainbowModuleColor } from "@/lib/colors";
-import { normalizeRect, rectsIntersect, type Point, type Rect } from "@/lib/geometry";
+import { clipRectToWall, normalizeRect, rectsIntersect, type Point, type Rect } from "@/lib/geometry";
 import { generatePortMapping } from "@/lib/mapping";
 import {
   alignmentTargets,
@@ -12,6 +12,7 @@ import {
   placedScale,
   placedSize,
   resizePlaced,
+  roundMm,
   snapTranslation,
   type ResizeCorner,
   type SnapGuides
@@ -204,7 +205,6 @@ export function WallCanvas() {
     );
     ctx.restore();
     if ((selectedMainWall || handleHover === "main") && mainBox.width > 0 && mainBox.height > 0) {
-      strokeWorldRect(ctx, mainBox.x, mainBox.y, mainBox.width, mainBox.height, view.zoom);
       drawResizeHandles(ctx, mainBox.x, mainBox.y, mainBox.width, mainBox.height, view.zoom);
     }
 
@@ -227,7 +227,6 @@ export function WallCanvas() {
       ctx.restore();
       if (placed.id === selectedPlacedId || handleHover === placed.id) {
         const size = placedSize(placed);
-        strokeWorldRect(ctx, placed.x, placed.y, size.width, size.height, view.zoom);
         drawResizeHandles(ctx, placed.x, placed.y, size.width, size.height, view.zoom);
       }
     });
@@ -718,8 +717,35 @@ export function WallCanvas() {
       if (drag.kind === "main" || drag.kind === "main-resize") {
         moveArmGeneration.current += 1;
         wallMoveArmed.current = false;
+        if (dragged) {
+          const sheet = useEditorStore.getState().project.sheet;
+          updateSheet(
+            {
+              wallX: roundMm(sheet.wallX),
+              wallY: roundMm(sheet.wallY),
+              wallScale: Math.round((sheet.wallScale || 1) * 1000) / 1000
+            },
+            false
+          );
+        }
       }
-      if (drag.kind === "placed" || drag.kind === "placed-resize") placedMoveArmed.current = null;
+      if (drag.kind === "placed" || drag.kind === "placed-resize") {
+        placedMoveArmed.current = null;
+        if (dragged) {
+          const placed = useEditorStore.getState().project.placedProjects.find((item) => item.id === drag.id);
+          if (placed) {
+            updatePlacedProject(
+              drag.id,
+              {
+                x: roundMm(placed.x),
+                y: roundMm(placed.y),
+                scale: Math.round((placed.scale || 1) * 1000) / 1000
+              },
+              false
+            );
+          }
+        }
+      }
       setCanvasCursor(cursorForHover(world, null));
       return;
     }
@@ -908,7 +934,9 @@ function paintWall(
   ctx.fillStyle = "rgba(15, 23, 42, 0.96)";
   ctx.fillRect(0, 0, source.wall.width, source.wall.height);
   modules.forEach((module) => {
-    const displayModule = source.display.rainbowGradient ? { ...module, color: getRainbowModuleColor(module, source.wall) } : module;
+    const visible = clipRectToWall(module, source.wall);
+    if (!visible) return;
+    const displayModule = source.display.rainbowGradient ? { ...visible, color: getRainbowModuleColor(module, source.wall) } : visible;
     drawModule(ctx, displayModule, {
       showGrid: source.display.showGrid,
       showNumbers: source.display.showNumbers,
@@ -917,11 +945,21 @@ function paintWall(
       zoom
     });
   });
-  if (source.display.showCabinets) sourceCabinets.forEach((cabinet) => drawCabinet(ctx, cabinet, zoom));
+  if (source.display.showCabinets) {
+    sourceCabinets.forEach((cabinet) => {
+      const visible = clipRectToWall(cabinet, source.wall);
+      if (visible) drawCabinet(ctx, visible, zoom);
+    });
+  }
   if (source.display.showDataPaths && source.mapping.enabled) drawDataPaths(ctx, mapped, modules, zoom);
-  if (routing.enabled) drawReceivingCardRoutes(ctx, routing.routes, sourceCabinets, activeRouteId, routing.showLabels, zoom);
+  const cabinetsOnWall = sourceCabinets.filter((cabinet) => {
+    const centerX = cabinet.x + cabinet.width / 2;
+    const centerY = cabinet.y + cabinet.height / 2;
+    return centerX >= 0 && centerY >= 0 && centerX <= source.wall.width && centerY <= source.wall.height;
+  });
+  if (routing.enabled) drawReceivingCardRoutes(ctx, routing.routes, cabinetsOnWall, activeRouteId, routing.showLabels, zoom);
   if (power.enabled) {
-    drawPowerLoopRoutes(ctx, power.routes, sourceCabinets, activePowerRouteId, power.showLabels, zoom);
+    drawPowerLoopRoutes(ctx, power.routes, cabinetsOnWall, activePowerRouteId, power.showLabels, zoom);
     drawPowerSupplyBadges(
       ctx,
       sourceCabinets,

@@ -3,6 +3,11 @@ import type { LedWallProject, PlacedProject } from "@/types/project";
 
 export type ResizeCorner = "nw" | "ne" | "sw" | "se";
 
+export function roundMm(value: number) {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(value * 10) / 10;
+}
+
 export function placedScale(placed: { scale?: number }) {
   const scale = Number(placed.scale);
   if (!Number.isFinite(scale) || scale <= 0) return 1;

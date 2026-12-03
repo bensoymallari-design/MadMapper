@@ -3,6 +3,7 @@
 import { GState, jsPDF } from "jspdf";
 import { annotationBounds, defaultTitleStyle, formatAcLoopLabel, pdfFontFamily } from "@/lib/annotations";
 import { calculateCabinetLayout, calculateLayoutMetrics } from "@/lib/calculations";
+import { clipRectToWall } from "@/lib/geometry";
 import { getRainbowModuleColor } from "@/lib/colors";
 import { generatePortMapping } from "@/lib/mapping";
 import { placedScale, placedSize } from "@/lib/placement";
@@ -202,17 +203,19 @@ function drawDiagram(
   }
 
   modules.forEach((module) => {
+    const visible = clipRectToWall(module, project.wall);
+    if (!visible) return;
     const disabled = !module.enabled || module.status === "unused";
     const moduleColor = project.display.rainbowGradient ? getRainbowModuleColor(module, project.wall) : module.color;
     const rgb = hexToRgb(disabled ? "#111827" : moduleColor);
     doc.setFillColor(rgb.r, rgb.g, rgb.b);
     doc.setDrawColor(30, 41, 59);
     doc.setLineWidth(0.08);
-    doc.rect(x + module.x * scale, y + module.y * scale, Math.max(module.width * scale, 0.05), Math.max(module.height * scale, 0.05), "FD");
+    doc.rect(x + visible.x * scale, y + visible.y * scale, Math.max(visible.width * scale, 0.05), Math.max(visible.height * scale, 0.05), "FD");
     if (options.showModuleNumbers && !disabled) {
       const label = module.customLabel || module.number;
-      const boxW = module.width * scale;
-      const boxH = module.height * scale;
+      const boxW = visible.width * scale;
+      const boxH = visible.height * scale;
       if (boxW >= 1.6 && boxH >= 1.3 && label) {
         const textRgb = contrastingText(rgb, hexToRgb(project.display.moduleTextColor ?? "#e2e8f0"));
         const fitted = Math.min(boxH * 0.46, (boxW * 1.35) / Math.max(label.length, 1));
@@ -220,7 +223,7 @@ function drawDiagram(
         doc.setTextColor(textRgb.r, textRgb.g, textRgb.b);
         doc.setFont("helvetica", "normal");
         doc.setFontSize(fontSize);
-        doc.text(label, x + (module.x + module.width / 2) * scale, y + (module.y + module.height / 2) * scale, {
+        doc.text(label, x + (visible.x + visible.width / 2) * scale, y + (visible.y + visible.height / 2) * scale, {
           align: "center",
           baseline: "middle"
         });
@@ -235,10 +238,12 @@ function drawDiagram(
   if (project.display.showCabinets) {
     const cabinets = calculateCabinetLayout(project.wall, project.module, project.cabinet);
     cabinets.forEach((cabinet) => {
-      const left = x + cabinet.x * scale;
-      const top = y + cabinet.y * scale;
-      const width = cabinet.width * scale;
-      const height = cabinet.height * scale;
+      const visible = clipRectToWall(cabinet, project.wall);
+      if (!visible) return;
+      const left = x + visible.x * scale;
+      const top = y + visible.y * scale;
+      const width = visible.width * scale;
+      const height = visible.height * scale;
       doc.setDrawColor(15, 23, 42);
       doc.setLineWidth(0.45);
       doc.rect(left, top, width, height);
@@ -247,18 +252,24 @@ function drawDiagram(
   }
 
   if (options.showRoutes && project.routing.enabled) {
-    const cabinets = calculateCabinetLayout(project.wall, project.module, project.cabinet);
-    drawReceivingCardRoutes(doc, project, cabinets, x, y, scale);
+    drawReceivingCardRoutes(doc, project, cabinetsOnWall(project), x, y, scale);
   }
 
   if (options.showPower && project.power?.enabled) {
-    const cabinets = calculateCabinetLayout(project.wall, project.module, project.cabinet);
-    drawPowerLoops(doc, project, cabinets, x, y, scale);
+    drawPowerLoops(doc, project, cabinetsOnWall(project), x, y, scale);
   }
 
   if (options.showAnnotations && options.includeAnnotations !== false) {
     drawAnnotations(doc, project.annotations ?? [], x, y, scale);
   }
+}
+
+function cabinetsOnWall(project: LedWallProject) {
+  return calculateCabinetLayout(project.wall, project.module, project.cabinet).filter((cabinet) => {
+    const centerX = cabinet.x + cabinet.width / 2;
+    const centerY = cabinet.y + cabinet.height / 2;
+    return centerX >= 0 && centerY >= 0 && centerX <= project.wall.width && centerY <= project.wall.height;
+  });
 }
 
 function drawReceivingCardRoutes(
@@ -279,15 +290,19 @@ function drawReceivingCardRoutes(
     routeCabinets.slice(0, -1).forEach((cabinet, index) => {
       const next = routeCabinets[index + 1];
       if (!cabinet || !next) return;
-      const start = {
-        x: x + (cabinet.x + cabinet.width / 2) * scale,
-        y: y + (cabinet.y + cabinet.height / 2) * scale
-      };
-      const end = {
-        x: x + (next.x + next.width / 2) * scale,
-        y: y + (next.y + next.height / 2) * scale
-      };
-      strokeVisibleLine(doc, start.x, start.y, end.x, end.y, rgb, width);
+      const radius = Math.max(1.7, width * 0.95);
+      const trimmed = shortenSegment(
+        {
+          x: x + (cabinet.x + cabinet.width / 2) * scale,
+          y: y + (cabinet.y + cabinet.height / 2) * scale
+        },
+        {
+          x: x + (next.x + next.width / 2) * scale,
+          y: y + (next.y + next.height / 2) * scale
+        },
+        radius
+      );
+      if (trimmed) strokeVisibleLine(doc, trimmed.start.x, trimmed.start.y, trimmed.end.x, trimmed.end.y, rgb, width);
     });
 
     routeCabinets.forEach((cabinet, index) => {
@@ -644,6 +659,19 @@ function visibleRouteWidth(spanMm: number) {
   return clamp(spanMm * 0.07, 0.85, 1.6);
 }
 
+function shortenSegment(start: { x: number; y: number }, end: { x: number; y: number }, trim: number) {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const length = Math.hypot(dx, dy);
+  if (length <= trim * 2 + 0.4) return null;
+  const ux = dx / length;
+  const uy = dy / length;
+  return {
+    start: { x: start.x + ux * trim, y: start.y + uy * trim },
+    end: { x: end.x - ux * trim, y: end.y - uy * trim }
+  };
+}
+
 function strokeVisibleLine(
   doc: jsPDF,
   x1: number,
@@ -656,12 +684,6 @@ function strokeVisibleLine(
   doc.setLineDashPattern([], 0);
   doc.setLineCap("round");
   doc.setLineJoin("round");
-  doc.setDrawColor(15, 23, 42);
-  doc.setLineWidth(width + 0.85);
-  doc.line(x1, y1, x2, y2);
-  doc.setDrawColor(255, 255, 255);
-  doc.setLineWidth(width + 0.35);
-  doc.line(x1, y1, x2, y2);
   doc.setDrawColor(rgb.r, rgb.g, rgb.b);
   doc.setLineWidth(width);
   doc.line(x1, y1, x2, y2);

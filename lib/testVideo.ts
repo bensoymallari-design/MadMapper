@@ -2,7 +2,7 @@ import { calculateCabinetLayout, calculateLayoutMetrics } from "@/lib/calculatio
 import type { LedWallProject } from "@/types/project";
 
 export const TEST_VIDEO_FPS = 30;
-export const TEST_VIDEO_SECONDS = 10;
+export const TEST_VIDEO_SECONDS = 16;
 
 const SPECTRUM = ["#ff0000", "#ff7f00", "#ffff00", "#00e000", "#00ffff", "#0040ff", "#d000ff", "#ff4f9a"];
 
@@ -194,31 +194,36 @@ function paintCard(ctx: CanvasRenderingContext2D, project: LedWallProject, layou
   });
 
   paintCenterReadout(ctx, project, layout, geo, strip, timeSeconds);
-  layout.cabinets.forEach((cabinet) => paintCabinetLabel(ctx, cabinet, geo));
+  layout.cabinets.forEach((cabinet) => paintCabinetLabel(ctx, cabinet, geo, strip));
 
   ctx.restore();
 }
 
 function cardGeometry(layout: ResolumeTestLayout): CardGeometry {
   const { width, height } = layout;
-  const margin = clamp(Math.round(Math.min(width, height) * 0.03), 2, 48);
+  const margin = clamp(Math.round(Math.min(width, height) * 0.018), 2, 18);
   let columns = 8;
   let cell = Math.min(gridStep(layout.modulePixelWidth, width, height), gridStep(layout.modulePixelHeight, width, height));
   const maxSide = Math.max(columns * 4, Math.round(width * 0.2));
-  cell = Math.min(cell, Math.floor(maxSide / columns), Math.floor((height - margin * 2) / 12));
+  cell = Math.min(cell, Math.floor(maxSide / columns));
   cell = Math.max(4, cell);
-  while (columns > 4 && margin * 2 + cell * columns * 2 > width * 0.72) columns -= 1;
+  while (columns > 4 && margin * 2 + cell * columns * 2 > width * 0.7) columns -= 1;
 
   const sideWidth = columns * cell;
-  const rows = Math.max(6, Math.min(16, Math.floor((height * 0.72) / cell)));
-  const sideHeight = rows * cell;
   const leftX = margin;
-  const leftY = clamp(Math.round(height * 0.46 - sideHeight / 2), margin, Math.max(margin, height - sideHeight - margin));
+  const leftY = margin;
+  const sideHeight = Math.max(cell * 6, height - margin * 2);
+  const rows = Math.max(8, Math.min(32, Math.round(sideHeight / Math.max(4, cell))));
   const rightX = width - margin - sideWidth;
   const cx = width / 2;
-  const cy = height * 0.46;
+  const cy = height * 0.47;
   const gap = Math.max(cell * 4, rightX - (leftX + sideWidth));
-  const radius = clamp(Math.min(gap * 0.48, height * 0.38, width * 0.32), Math.min(width, height) * 0.18, Math.min(width, height) * 0.44);
+  const stripRoom = clamp(Math.round(height * 0.08), 12, 80);
+  const radius = clamp(
+    Math.min(gap * 0.46, height * 0.34, width * 0.28, height * 0.5 - margin - stripRoom * 0.35),
+    Math.min(width, height) * 0.16,
+    Math.min(width, height) * 0.4
+  );
 
   return {
     cell,
@@ -277,9 +282,12 @@ function strokeGrid(
 
 function paintSpectrum(ctx: CanvasRenderingContext2D, geo: CardGeometry) {
   for (let column = 0; column < geo.columns; column += 1) {
+    const x = geo.leftX + column * geo.cell;
     ctx.fillStyle = SPECTRUM[column % SPECTRUM.length];
     for (let row = 0; row < geo.rows; row += 1) {
-      ctx.fillRect(geo.leftX + column * geo.cell + 1, geo.leftY + row * geo.cell + 1, geo.cell - 1, geo.cell - 1);
+      const y = bandStart(geo, row);
+      const next = bandStart(geo, row + 1);
+      ctx.fillRect(x + 1, y + 1, geo.cell - 1, Math.max(1, next - y - 1));
     }
   }
 }
@@ -287,24 +295,31 @@ function paintSpectrum(ctx: CanvasRenderingContext2D, geo: CardGeometry) {
 function paintGrayRamp(ctx: CanvasRenderingContext2D, geo: CardGeometry) {
   for (let row = 0; row < geo.rows; row += 1) {
     const shade = Math.round((row / Math.max(1, geo.rows - 1)) * 255);
+    const y = bandStart(geo, row);
+    const next = bandStart(geo, row + 1);
+    const boxHeight = Math.max(1, next - y - 1);
     ctx.fillStyle = `rgb(${shade},${shade},${shade})`;
     for (let column = 0; column < geo.columns; column += 1) {
       const x = geo.rightX + column * geo.cell + 1;
-      const y = geo.leftY + row * geo.cell + 1;
-      ctx.fillRect(x, y, geo.cell - 1, geo.cell - 1);
+      ctx.fillRect(x, y + 1, geo.cell - 1, boxHeight);
       ctx.strokeStyle = shade > 150 ? "rgba(0,0,0,0.45)" : "rgba(255,255,255,0.4)";
       ctx.lineWidth = 1;
-      ctx.strokeRect(x + 0.5, y + 0.5, geo.cell - 2, geo.cell - 2);
+      ctx.strokeRect(x + 0.5, y + 1.5, geo.cell - 2, Math.max(1, boxHeight - 1));
     }
   }
+}
+
+function bandStart(geo: CardGeometry, index: number) {
+  return geo.leftY + Math.round((index * geo.sideHeight) / geo.rows);
 }
 
 function paintBottomStrip(ctx: CanvasRenderingContext2D, geo: CardGeometry, width: number, height: number) {
   const stripHeight = clamp(Math.round(geo.cell * 1.15), 8, Math.round(height * 0.075));
   const stripWidth = clamp(Math.round(geo.radius * 1.7), Math.round(width * 0.28), Math.round(width * 0.48));
   const x = Math.round(geo.cx - stripWidth / 2);
-  let y = Math.round(geo.cy + geo.radius * 0.58);
-  if (y + stripHeight > height - 4) y = height - stripHeight - 4;
+  const bottom = height - Math.max(6, Math.round(height * 0.012));
+  let y = Math.round(geo.cy + geo.radius * 0.62);
+  if (y + stripHeight > bottom) y = bottom - stripHeight;
 
   const pluge = Math.round(stripWidth * 0.16);
   const burst = Math.round(stripWidth * 0.14);
@@ -317,7 +332,7 @@ function paintBottomStrip(ctx: CanvasRenderingContext2D, geo: CardGeometry, widt
     ctx.fillRect(Math.round(x + pluge + burst + index * colorWidth), y, Math.ceil(colorWidth), stripHeight);
   });
   paintPluge(ctx, x + pluge + burst + colorsWidth, y, pluge, stripHeight, true);
-  return { y, height: stripHeight };
+  return { x, y, width: stripWidth, height: stripHeight };
 }
 
 function paintPluge(ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, flip: boolean) {
@@ -338,17 +353,28 @@ function paintBurst(ctx: CanvasRenderingContext2D, x: number, y: number, width: 
 }
 
 function paintSeaWave(ctx: CanvasRenderingContext2D, width: number, height: number, timeSeconds: number) {
-  const progress = clamp(timeSeconds / TEST_VIDEO_SECONDS, 0, 1);
-  const amplitude = clamp(Math.min(width, height) * 0.055, 8, height * 0.12);
-  const wavelength = clamp(width / 2.15, 48, width * 0.7);
-  const phase = timeSeconds * (width / wavelength / 4) * Math.PI * 2;
-  const centerY = -amplitude * 2.8 + progress * (height + amplitude * 5.6);
-
+  const downSeconds = TEST_VIDEO_SECONDS * 0.5;
+  const amplitude = clamp(Math.min(width, height) * 0.042, 8, Math.min(width, height) * 0.08);
   ctx.save();
-  fillSwell(ctx, width, centerY + amplitude * 0.45, amplitude * 0.72, wavelength * 1.25, phase + 1.8, amplitude * 2.4, 0.55);
-  fillSwell(ctx, width, centerY, amplitude, wavelength, phase, amplitude * 2.8, 1);
-  strokeSwell(ctx, width, centerY, amplitude, wavelength, phase, Math.max(2, amplitude * 0.16), "rgba(255,255,255,0.95)");
-  strokeSwell(ctx, width, centerY + amplitude * 0.15, amplitude * 0.92, wavelength, phase, Math.max(1.5, amplitude * 0.1), "rgba(170,235,255,0.9)");
+  if (timeSeconds < downSeconds) {
+    const progress = clamp(timeSeconds / downSeconds, 0, 1);
+    const downWavelength = clamp(width / 2.3, 56, width * 0.6);
+    const phase = timeSeconds * (width / downWavelength / 4) * Math.PI * 2;
+    const centerY = -amplitude * 2.2 + progress * (height + amplitude * 4.4);
+    fillSwell(ctx, width, centerY + amplitude * 0.4, amplitude * 0.7, downWavelength * 1.2, phase + 1.4, amplitude * 2.2, 0.5);
+    fillSwell(ctx, width, centerY, amplitude, downWavelength, phase, amplitude * 2.5, 0.9);
+    strokeSwell(ctx, width, centerY, amplitude, downWavelength, phase, Math.max(2, amplitude * 0.16), "rgba(255,255,255,0.95)");
+    strokeSwell(ctx, width, centerY + amplitude * 0.12, amplitude * 0.9, downWavelength, phase, Math.max(1.5, amplitude * 0.09), "rgba(170,235,255,0.9)");
+  } else {
+    const progress = clamp((timeSeconds - downSeconds) / (TEST_VIDEO_SECONDS - downSeconds), 0, 1);
+    const acrossWavelength = clamp(height / 2.3, 56, height * 0.6);
+    const phase = timeSeconds * (height / acrossWavelength / 4) * Math.PI * 2;
+    const centerX = -amplitude * 2.2 + progress * (width + amplitude * 4.4);
+    fillSwellAcross(ctx, height, centerX - amplitude * 0.35, amplitude * 0.72, acrossWavelength * 1.15, phase + 0.8, amplitude * 2.3, 0.48);
+    fillSwellAcross(ctx, height, centerX, amplitude, acrossWavelength, phase + 0.2, amplitude * 2.6, 0.82);
+    strokeSwellAcross(ctx, height, centerX, amplitude, acrossWavelength, phase + 0.2, Math.max(2, amplitude * 0.16), "rgba(255,255,255,0.95)");
+    strokeSwellAcross(ctx, height, centerX + amplitude * 0.12, amplitude * 0.88, acrossWavelength, phase + 0.2, Math.max(1.5, amplitude * 0.09), "rgba(170,235,255,0.9)");
+  }
   ctx.restore();
 }
 
@@ -393,6 +419,47 @@ function strokeSwell(
   ctx.stroke();
 }
 
+function fillSwellAcross(
+  ctx: CanvasRenderingContext2D,
+  height: number,
+  centerX: number,
+  amplitude: number,
+  wavelength: number,
+  phase: number,
+  depth: number,
+  alpha: number
+) {
+  traceSineAcross(ctx, height, centerX, amplitude, wavelength, phase);
+  ctx.lineTo(centerX + amplitude + depth, height);
+  ctx.lineTo(centerX + amplitude + depth, 0);
+  ctx.closePath();
+  const gradient = ctx.createLinearGradient(centerX - amplitude, 0, centerX + amplitude + depth, 0);
+  gradient.addColorStop(0, `rgba(244,252,255,${0.2 * alpha})`);
+  gradient.addColorStop(0.16, `rgba(150,230,255,${0.75 * alpha})`);
+  gradient.addColorStop(0.42, `rgba(0,150,230,${0.5 * alpha})`);
+  gradient.addColorStop(1, `rgba(0,60,140,0)`);
+  ctx.fillStyle = gradient;
+  ctx.fill();
+}
+
+function strokeSwellAcross(
+  ctx: CanvasRenderingContext2D,
+  height: number,
+  centerX: number,
+  amplitude: number,
+  wavelength: number,
+  phase: number,
+  lineWidth: number,
+  color: string
+) {
+  traceSineAcross(ctx, height, centerX, amplitude, wavelength, phase);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lineWidth;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.stroke();
+}
+
 function traceSine(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -403,19 +470,30 @@ function traceSine(
 ) {
   const step = Math.max(2, Math.round(width / 520));
   ctx.beginPath();
-  let lastY = centerY;
   for (let x = 0; x <= width; x += step) {
-    lastY = seaY(x, width, centerY, amplitude, wavelength, phase);
-    if (x === 0) ctx.moveTo(0, lastY);
-    else ctx.lineTo(x, lastY);
+    const y = centerY + Math.sin((x / wavelength) * Math.PI * 2 - phase) * amplitude;
+    if (x === 0) ctx.moveTo(0, y);
+    else ctx.lineTo(x, y);
   }
-  ctx.lineTo(width, seaY(width, width, centerY, amplitude, wavelength, phase));
+  ctx.lineTo(width, centerY + Math.sin((width / wavelength) * Math.PI * 2 - phase) * amplitude);
 }
 
-function seaY(x: number, width: number, centerY: number, amplitude: number, wavelength: number, phase: number) {
-  const across = x / Math.max(1, width);
-  const slope = (0.62 - across) * amplitude * 1.5;
-  return centerY + slope + Math.sin((x / wavelength) * Math.PI * 2 - phase) * amplitude;
+function traceSineAcross(
+  ctx: CanvasRenderingContext2D,
+  height: number,
+  centerX: number,
+  amplitude: number,
+  wavelength: number,
+  phase: number
+) {
+  const step = Math.max(2, Math.round(height / 420));
+  ctx.beginPath();
+  for (let y = 0; y <= height; y += step) {
+    const x = centerX + Math.sin((y / wavelength) * Math.PI * 2 - phase) * amplitude;
+    if (y === 0) ctx.moveTo(x, 0);
+    else ctx.lineTo(x, y);
+  }
+  ctx.lineTo(centerX + Math.sin((height / wavelength) * Math.PI * 2 - phase) * amplitude, height);
 }
 
 function paintCenterReadout(
@@ -440,7 +518,12 @@ function paintCenterReadout(
   drawOutlinedText(ctx, clock, geo.cx, clockY, clockSize, 700, "center", 0.07);
 }
 
-function paintCabinetLabel(ctx: CanvasRenderingContext2D, cabinet: TestCabinet, geo: CardGeometry) {
+function paintCabinetLabel(
+  ctx: CanvasRenderingContext2D,
+  cabinet: TestCabinet,
+  geo: CardGeometry,
+  strip: { x: number; y: number; width: number; height: number }
+) {
   const pad = Math.max(6, geo.line * 2);
   const label = String(cabinet.index);
   const sizeLabel = cabinet.rotation === 0 ? `${cabinet.width}×${cabinet.height}` : `${cabinet.width}×${cabinet.height}  ${cabinet.rotation}°`;
@@ -463,16 +546,24 @@ function paintCabinetLabel(ctx: CanvasRenderingContext2D, cabinet: TestCabinet, 
   };
   let x = cabinet.x + pad;
   let y = cabinet.y + pad + numberSize;
+  const lowest = cabinet.y + cabinet.height - pad - (showSize ? sizeSize * 1.15 : 0);
   const overlaps = (left: number, baseline: number) =>
     left < safe.right && left + blockWidth > safe.left && baseline - numberSize < safe.bottom && baseline - numberSize + blockHeight > safe.top;
   if (overlaps(x, y)) {
     const shifted = safe.right + pad;
-    const lowered = safe.bottom + pad + numberSize;
+    const lowered = Math.min(safe.bottom + pad + numberSize, lowest);
     if (shifted >= cabinet.x + pad && shifted + blockWidth <= cabinet.x + cabinet.width - pad) {
       x = shifted;
-    } else if (lowered + blockHeight - numberSize <= cabinet.y + cabinet.height - pad) {
+    } else if (lowered >= cabinet.y + pad + numberSize) {
       y = lowered;
     }
+  }
+  y = clamp(y, cabinet.y + numberSize, Math.max(cabinet.y + numberSize, lowest));
+  const textTop = y - numberSize;
+  const textBottom = y + (showSize ? sizeSize * 1.15 : 0);
+  if (x < strip.x + strip.width && x + blockWidth > strip.x && textTop < strip.y + strip.height && textBottom > strip.y) {
+    const above = strip.y - pad - (showSize ? sizeSize * 1.15 : 0);
+    if (above >= cabinet.y + numberSize) y = above;
   }
   drawOutlinedText(ctx, label, x, y, numberSize, 800, "left", 0.16);
   if (showSize && y + sizeSize * 1.15 <= cabinet.y + cabinet.height - 2) {

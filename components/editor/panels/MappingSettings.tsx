@@ -2,6 +2,7 @@
 
 import { Route } from "lucide-react";
 import { formatAcLoopLabel } from "@/lib/annotations";
+import { formatPixelCount, PORT_PIXEL_LIMIT, portLoadMessage, receivingPortLoads, type PortLoad } from "@/lib/portLoad";
 import { Button } from "@/components/ui/Button";
 import { FieldGroup, NumberInput, SelectInput, TextInput } from "@/components/ui/Field";
 import { useEditedProject, useEditorStore } from "@/store/editorStore";
@@ -47,6 +48,8 @@ export function MappingSettingsPanel() {
   const selectedSupplyCount = selectedPowerCabinetId
     ? power.cabinetSupplies[selectedPowerCabinetId] ?? power.defaultSuppliesPerCabinet
     : power.defaultSuppliesPerCabinet;
+  const portLoads = receivingPortLoads(project);
+  const loadByPort = new Map(portLoads.map((load) => [load.port, load]));
 
   return (
     <section className="space-y-5">
@@ -119,7 +122,7 @@ export function MappingSettingsPanel() {
         </label>
         <div className="rounded-lg border border-sky-500/30 bg-sky-950/20 p-3 text-xs text-sky-100">
           Start a route, then click cabinets on the canvas in the same order as the receiving-card cable path. The first cabinet is labeled
-          main/start and the last cabinet is labeled end/backup.
+          main/start and the last cabinet is labeled end/backup. Each controller port should stay within {formatPixelCount(PORT_PIXEL_LIMIT)} pixels.
         </div>
         <div className="grid grid-cols-2 gap-2">
           <Button variant={activeRouteId ? "primary" : "secondary"} onClick={startReceivingCardRoute}>
@@ -136,8 +139,16 @@ export function MappingSettingsPanel() {
           {routing.routes.length === 0 ? (
             <div className="text-xs text-slate-500">No receiver-card routes yet.</div>
           ) : (
-            routing.routes.map((route) => (
-              <div key={route.id} className="rounded-lg border border-slate-800 bg-slate-950/60 p-2 text-xs text-slate-300">
+            routing.routes.map((route) => {
+              const load = loadByPort.get(route.port);
+              const warning = load ? portLoadMessage(load) : null;
+              return (
+              <div
+                key={route.id}
+                className={`rounded-lg border p-2 text-xs text-slate-300 ${
+                  load && load.pixelsKnown && load.level !== "ok" ? "border-red-500/70 bg-red-950/40" : "border-slate-800 bg-slate-950/60"
+                }`}
+              >
                 <div className="flex items-center justify-between">
                   <span className="font-semibold text-slate-100">{route.name}</span>
                   <div className="flex items-center gap-2">
@@ -163,8 +174,11 @@ export function MappingSettingsPanel() {
                 <div className="mt-1 text-slate-500">
                   {route.startLabel} {"->"} {route.backupLabel}
                 </div>
+                {load ? <PortLoadBar load={load} /> : null}
+                {warning ? <p className="mt-1 leading-snug text-red-200">{warning}</p> : null}
               </div>
-            ))
+              );
+            })
           )}
         </div>
       </div>
@@ -373,5 +387,23 @@ export function MappingSettingsPanel() {
         </FieldGroup>
       </div>
     </section>
+  );
+}
+
+function PortLoadBar({ load }: { load: PortLoad }) {
+  const width = Math.min(100, Math.max(0, load.ratio * 100));
+  const red = load.pixelsKnown && load.level !== "ok";
+  return (
+    <div className="mt-2">
+      <div className="mb-1 flex items-center justify-between gap-2 text-[10px] text-slate-400">
+        <span>Port load</span>
+        <span className={red ? "font-semibold text-red-200" : "text-slate-300"}>
+          {formatPixelCount(load.pixels)} / {formatPixelCount(PORT_PIXEL_LIMIT)}
+        </span>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-slate-800" role="meter" aria-valuemin={0} aria-valuemax={PORT_PIXEL_LIMIT} aria-valuenow={load.pixels}>
+        <div className={`h-full rounded-full ${red ? "bg-red-500" : "bg-emerald-500"}`} style={{ width: `${width}%` }} />
+      </div>
+    </div>
   );
 }

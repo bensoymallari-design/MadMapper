@@ -1,8 +1,98 @@
 import { calculateCabinetLayout } from "@/lib/calculations";
+import { contentBounds, effectiveSheet, pageFrames, pageSizeMm, usableMargin, worldPerPdfMm } from "@/lib/sheet";
 import type { Cabinet, LedWallProject, ModuleSettings, WallSettings } from "@/types/project";
 
 /** Typical gigabit controller port budget, matching NovaLCT and LED Settings. */
 export const PORT_PIXEL_LIMIT = 650_000;
+const PORT_LOAD_ROW_MM = 4.2;
+const PORT_LOAD_ABOVE_FOOTER_MM = 9;
+
+export interface PortLoadCover {
+  heightMm: number;
+  fromPageBottomMm: number;
+}
+
+/** The white strip the PDF paints over the bottom of the page for the port bars. */
+export function portLoadCoverMm(loadCount: number): PortLoadCover | null {
+  if (loadCount <= 0) return null;
+  const heightMm = loadCount * PORT_LOAD_ROW_MM + 1.4;
+  return {
+    heightMm,
+    fromPageBottomMm: PORT_LOAD_ABOVE_FOOTER_MM + heightMm
+  };
+}
+
+export interface PortLoadBand {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * World-space band where the PDF load bar covers the page.
+ * Fit mode reserves this band, so the line sits on the bottom edge of the drawing.
+ */
+export function portLoadCoverBands(
+  project: LedWallProject,
+  options: { showDimensions?: boolean; showWatermark?: boolean } = {}
+): PortLoadBand[] {
+  const cover = portLoadCoverMm(receivingPortLoads(project).length);
+  if (!cover) return [];
+  const sheet = effectiveSheet(project);
+  const page = pageSizeMm(sheet);
+  const frames = pageFrames(project);
+  const showDimensions = options.showDimensions !== false;
+  const showWatermark = options.showWatermark !== false;
+
+  if (sheet.scaleMode === "fit" && frames.length === 1) {
+    const placed = fittedPdfPlacement(project, {
+      showDimensions,
+      showWatermark,
+      bottomReserveMm: cover.fromPageBottomMm
+    });
+    const pdfTop = page.height - cover.fromPageBottomMm;
+    return [
+      {
+        x: (0 - placed.originX) / placed.pdfScale,
+        y: (pdfTop - placed.originY) / placed.pdfScale,
+        width: page.width / placed.pdfScale,
+        height: cover.heightMm / placed.pdfScale
+      }
+    ];
+  }
+
+  const world = worldPerPdfMm(project);
+  return frames.map((frame) => ({
+    x: frame.x,
+    y: frame.y + frame.height - cover.fromPageBottomMm * world,
+    width: frame.width,
+    height: cover.heightMm * world
+  }));
+}
+
+export function fittedPdfPlacement(
+  project: LedWallProject,
+  options: { showDimensions: boolean; showWatermark: boolean; bottomReserveMm: number }
+) {
+  const sheet = effectiveSheet(project);
+  const page = pageSizeMm(sheet);
+  const margin = usableMargin(sheet, page);
+  const bounds = contentBounds(project);
+  const width = Math.max(bounds.maxX - bounds.minX, 1);
+  const height = Math.max(bounds.maxY - bounds.minY, 1);
+  const top = Math.max(margin, (options.showDimensions ? 20 : 12) + (options.showWatermark ? 6 : 0));
+  const left = Math.max(margin, options.showDimensions ? 18 : margin);
+  const bottom = Math.max(margin, options.bottomReserveMm);
+  const contentW = Math.max(1, page.width - left - margin);
+  const contentH = Math.max(1, page.height - top - bottom);
+  const pdfScale = Math.min(contentW / width, contentH / height);
+  return {
+    pdfScale,
+    originX: left - bounds.minX * pdfScale,
+    originY: top - bounds.minY * pdfScale
+  };
+}
 /** The bar turns red once a port is this close to the limit. */
 export const PORT_PIXEL_NEAR_RATIO = 0.9;
 

@@ -6,6 +6,7 @@ import { calculateCabinetLayout, calculateLayoutMetrics } from "@/lib/calculatio
 import { clipRectToWall } from "@/lib/geometry";
 import { getRainbowModuleColor } from "@/lib/colors";
 import { generatePortMapping } from "@/lib/mapping";
+import { formatPixelCount, PORT_PIXEL_LIMIT, receivingPortLoads } from "@/lib/portLoad";
 import { placedScale, placedSize } from "@/lib/placement";
 import { contentBounds, effectiveSheet, normalizeSheet, pageFrames, pageSizeMm, readableScalePercent, usableMargin, worldPerPdfMm } from "@/lib/sheet";
 import type { CanvasAnnotation, CanvasImage, LedWallProject } from "@/types/project";
@@ -130,6 +131,7 @@ export function exportProjectPdf(project: LedWallProject, options: PdfExportOpti
       );
     }
     if (options.showLegend) drawCompactLegend(doc, project, pageWidth - sheet.margin, headerBaseline);
+    drawPortLoadStrip(doc, project, sheet.margin, pageWidth, pageHeight);
     drawFooter(doc, index + 1, pageWidth, pageHeight, "");
   });
 
@@ -593,6 +595,38 @@ function drawPdfImages(doc: jsPDF, images: CanvasImage[], x: number, y: number, 
     } catch {
       // A damaged image should not blank the rest of the sheet.
     }
+  });
+}
+
+function drawPortLoadStrip(doc: jsPDF, project: LedWallProject, margin: number, pageWidth: number, pageHeight: number) {
+  const loads = receivingPortLoads(project);
+  if (loads.length === 0) return;
+  const row = 4.2;
+  const bottom = pageHeight - 9;
+  const top = bottom - loads.length * row;
+  doc.setFillColor(248, 250, 252);
+  doc.rect(0, top - 1.4, pageWidth, bottom - top + 1.4, "F");
+  loads.forEach((load, index) => {
+    const y = top + index * row + 2.4;
+    const alert = !load.pixelsKnown || load.level !== "ok";
+    const label = `Port ${load.port}`;
+    const note = !load.pixelsKnown ? "set pixel size" : load.level === "over" ? "over limit" : load.level === "near" ? "near limit" : "within range";
+    const detail = `${formatPixelCount(load.pixels)} / ${formatPixelCount(PORT_PIXEL_LIMIT)} px  ${note}`;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7);
+    doc.setTextColor(alert ? 185 : 21, alert ? 28 : 128, alert ? 28 : 61);
+    doc.text(label, margin, y);
+    const barX = margin + 16;
+    const barWidth = 32;
+    const used = Math.max(0, Math.min(barWidth, barWidth * load.ratio));
+    doc.setFillColor(226, 232, 240);
+    doc.roundedRect(barX, y - 2.15, barWidth, 2.4, 0.6, 0.6, "F");
+    if (used > 0) {
+      doc.setFillColor(alert ? 239 : 34, alert ? 68 : 197, alert ? 68 : 94);
+      doc.roundedRect(barX, y - 2.15, Math.max(used, 0.8), 2.4, 0.6, 0.6, "F");
+    }
+    doc.setFont("helvetica", "normal");
+    doc.text(detail, barX + barWidth + 2, y);
   });
 }
 

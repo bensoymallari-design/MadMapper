@@ -1,12 +1,16 @@
 "use client";
 
 import { calculateLayoutMetrics } from "@/lib/calculations";
+import { portLoadMessage, receivingPortLoads } from "@/lib/portLoad";
 import { useEditedProject, useEditorStore } from "@/store/editorStore";
 
 export function StatusBar() {
   const { selectedModuleIds, view } = useEditorStore();
   const project = useEditedProject();
   const metrics = calculateLayoutMetrics(project.wall, project.module, project.modules);
+  const portWarnings = receivingPortLoads(project)
+    .map((load) => portLoadMessage(load))
+    .filter((message): message is string => Boolean(message));
 
   return (
     <footer className="panel flex h-11 items-center gap-5 overflow-x-auto rounded-xl px-4 text-xs text-slate-300">
@@ -17,6 +21,11 @@ export function StatusBar() {
       <Status label="Resolution" value={`${metrics.wallPixelWidth} x ${metrics.wallPixelHeight} px`} />
       <Status label="Zoom" value={`${Math.round(view.zoom * 100)}%`} />
       <Status label="Selected" value={`${selectedModuleIds.length}`} />
+      {portWarnings.map((message) => (
+        <span key={message} className="shrink-0 font-medium text-red-300">
+          {message}
+        </span>
+      ))}
     </footer>
   );
 }

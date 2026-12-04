@@ -3,6 +3,7 @@ import { calculateCabinetLayout, calculateLayoutMetrics } from "@/lib/calculatio
 import { getRainbowModuleColor } from "@/lib/colors";
 import { clipRectToWall } from "@/lib/geometry";
 import { generatePortMapping } from "@/lib/mapping";
+import { formatPixelCount, PORT_PIXEL_LIMIT, receivingPortLoads } from "@/lib/portLoad";
 import { pageFrames, sheetBounds } from "@/lib/sheet";
 import type { CanvasAnnotation, LedWallProject } from "@/types/project";
 
@@ -15,9 +16,10 @@ export function generateProjectSvg(project: LedWallProject) {
   const titleOffset = Math.max(0, titleStyle.offsetY);
   const titleBlock = Math.max(titleStyle.fontSize, titleOffset + titleLines.length * titleStyle.fontSize * 1.3);
   const statsY = 34 + titleBlock + 8;
+  const portLoads = receivingPortLoads(project);
   const bounds = sheetBounds(project);
   const pad = 48;
-  const header = Math.max(110, statsY + 20);
+  const header = Math.max(110, statsY + 20 + portLoads.length * 18 + (portLoads.length > 0 ? 32 : 0));
   const minX = Math.min(0, bounds.minX);
   const minY = Math.min(0, bounds.minY);
   const wallScale = Number(project.sheet.wallScale);
@@ -225,6 +227,7 @@ export function generateProjectSvg(project: LedWallProject) {
   <text x="${pad}" y="20" font-size="11" fill="#7dd3fc" font-family="Arial">LED WALL MAPPING</text>
   <text x="${titleX}" y="${34 + titleOffset}" font-size="${titleStyle.fontSize}" fill="${titleStyle.color}" font-family="${escapeXml(titleStyle.fontFamily)}" text-anchor="${titleAnchor}">${titleSpans}</text>
   <text x="${pad}" y="${statsY}" font-size="10" fill="#94a3b8" font-family="Arial">${project.wall.width} x ${project.wall.height} ${project.wall.unit} | ${metrics.columns} x ${metrics.rows} modules | ${metrics.wallPixelWidth} x ${metrics.wallPixelHeight} px</text>
+  ${renderPortLoads(portLoads, pad, statsY)}
   ${renderPageFrames(project, ox, oy, scale)}
   <g transform="${wallShift}">
   <line x1="${margin}" y1="${margin - 18}" x2="${margin + project.wall.width * scale}" y2="${margin - 18}" stroke="#94a3b8"/>
@@ -242,6 +245,21 @@ export function generateProjectSvg(project: LedWallProject) {
   ${renderImages(project, ox, oy, scale)}
   ${annotationMarkup}
 </svg>`;
+}
+
+function renderPortLoads(loads: ReturnType<typeof receivingPortLoads>, pad: number, statsY: number) {
+  return loads
+    .map((load, index) => {
+      const y = statsY + 16 + index * 18;
+      const alert = !load.pixelsKnown || load.level !== "ok";
+      const fill = alert ? "#ef4444" : "#22c55e";
+      const text = alert ? "#fecaca" : "#bbf7d0";
+      const note = !load.pixelsKnown ? "set pixel size" : load.level === "over" ? "over limit" : load.level === "near" ? "near limit" : "within range";
+      const barWidth = 92;
+      const used = Math.max(0, Math.min(barWidth, barWidth * load.ratio));
+      return `<g><text x="${pad}" y="${y}" font-size="10" fill="${text}" font-family="Arial">Port ${load.port}</text><rect x="${pad + 42}" y="${y - 8}" width="${barWidth}" height="8" rx="2" fill="#1e293b"/><rect x="${pad + 42}" y="${y - 8}" width="${used}" height="8" rx="2" fill="${fill}"/><text x="${pad + 42 + barWidth + 8}" y="${y}" font-size="10" fill="${text}" font-family="Arial">${formatPixelCount(load.pixels)} / ${formatPixelCount(PORT_PIXEL_LIMIT)} px ${note}</text></g>`;
+    })
+    .join("");
 }
 
 function renderPageFrames(project: LedWallProject, ox: number, oy: number, scale: number) {

@@ -17,6 +17,7 @@ import {
   type ResizeCorner,
   type SnapGuides
 } from "@/lib/placement";
+import { portLoadCoverBands } from "@/lib/portLoad";
 import { pageFrames, sheetBounds } from "@/lib/sheet";
 import { useEditorStore } from "@/store/editorStore";
 import type { CanvasAnnotation, CanvasImage, LedWallProject, PlacedProject } from "@/types/project";
@@ -233,6 +234,7 @@ export function WallCanvas() {
 
     drawCanvasImages(ctx, project.images ?? [], selectedImageId, view.zoom, imageCache.current, () => renderRef.current());
     drawAnnotations(ctx, project.annotations ?? [], selectedAnnotationId, view.zoom);
+    drawPortLoadCover(ctx, portLoadCoverBands(project), view.zoom);
     drawSnapGuides(ctx, snapGuides, pageFrames(project), view.zoom);
 
     if (draftShape && (draftShape.width !== 0 || draftShape.height !== 0)) {
@@ -977,6 +979,34 @@ function paintWall(
   ctx.textBaseline = "bottom";
   ctx.fillText(source.projectName || "Untitled LED Wall", 0, -8 / zoom);
   ctx.restore();
+}
+
+function drawPortLoadCover(ctx: CanvasRenderingContext2D, bands: ReturnType<typeof portLoadCoverBands>, zoom: number) {
+  bands.forEach((band) => {
+    ctx.save();
+    ctx.fillStyle = "rgba(239, 68, 68, 0.22)";
+    ctx.fillRect(band.x, band.y, band.width, band.height);
+    ctx.strokeStyle = "#ef4444";
+    ctx.lineWidth = Math.max(2.4 / zoom, 1.4);
+    ctx.beginPath();
+    ctx.moveTo(band.x, band.y);
+    ctx.lineTo(band.x + band.width, band.y);
+    ctx.stroke();
+    const label = "PDF load bar covers below this line";
+    ctx.font = `600 ${Math.max(15 / zoom, 13)}px sans-serif`;
+    const pad = 7 / zoom;
+    const textWidth = ctx.measureText(label).width;
+    const chipHeight = Math.max(22 / zoom, 16);
+    const chipX = band.x + 14 / zoom;
+    const chipY = band.y + 8 / zoom;
+    ctx.fillStyle = "rgba(127, 29, 29, 0.94)";
+    ctx.fillRect(chipX, chipY, textWidth + pad * 2, chipHeight);
+    ctx.fillStyle = "#fee2e2";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, chipX + pad, chipY + chipHeight / 2);
+    ctx.restore();
+  });
 }
 
 function drawPageGuides(ctx: CanvasRenderingContext2D, frames: ReturnType<typeof pageFrames>, zoom: number) {

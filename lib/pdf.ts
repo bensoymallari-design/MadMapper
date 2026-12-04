@@ -6,9 +6,9 @@ import { calculateCabinetLayout, calculateLayoutMetrics } from "@/lib/calculatio
 import { clipRectToWall } from "@/lib/geometry";
 import { getRainbowModuleColor } from "@/lib/colors";
 import { generatePortMapping } from "@/lib/mapping";
-import { formatPixelCount, PORT_PIXEL_LIMIT, receivingPortLoads } from "@/lib/portLoad";
+import { fittedPdfPlacement, formatPixelCount, PORT_PIXEL_LIMIT, portLoadCoverMm, receivingPortLoads } from "@/lib/portLoad";
 import { placedScale, placedSize } from "@/lib/placement";
-import { contentBounds, effectiveSheet, normalizeSheet, pageFrames, pageSizeMm, readableScalePercent, usableMargin, worldPerPdfMm } from "@/lib/sheet";
+import { effectiveSheet, normalizeSheet, pageFrames, pageSizeMm, readableScalePercent, worldPerPdfMm } from "@/lib/sheet";
 import type { CanvasAnnotation, CanvasImage, LedWallProject } from "@/types/project";
 
 export type PdfPageSize = "a4" | "a3" | "a2" | "a1" | "custom";
@@ -66,7 +66,7 @@ export function exportProjectPdf(project: LedWallProject, options: PdfExportOpti
   const frames = pageFrames(framed);
   const page = pageSizeMm(sheet);
   const fittedContent =
-    sheet.scaleMode === "fit" && frames.length === 1 ? fitContentOnPage(framed, sheet, options.showDimensions, options.showWatermark) : null;
+    sheet.scaleMode === "fit" && frames.length === 1 ? fitContentOnPage(framed, options.showDimensions, options.showWatermark) : null;
   const pdfScale = fittedContent?.pdfScale ?? 1 / worldPerPdfMm(framed);
   const format: [number, number] = [page.width, page.height];
   // Match the orientation to the format so jsPDF does not swap a landscape page into a tall one.
@@ -149,22 +149,13 @@ export function exportProjectPdf(project: LedWallProject, options: PdfExportOpti
  * Fit the walls inside the page, leaving the top clear for the name and title
  * and the left clear for the dimension label.
  */
-function fitContentOnPage(project: LedWallProject, sheet: ReturnType<typeof effectiveSheet>, showDimensions: boolean, showWatermark: boolean) {
-  const page = pageSizeMm(sheet);
-  const margin = usableMargin(sheet, page);
-  const bounds = contentBounds(project);
-  const width = Math.max(bounds.maxX - bounds.minX, 1);
-  const height = Math.max(bounds.maxY - bounds.minY, 1);
-  const top = Math.max(margin, (showDimensions ? 20 : 12) + (showWatermark ? 6 : 0));
-  const left = Math.max(margin, showDimensions ? 18 : margin);
-  const contentW = Math.max(1, page.width - left - margin);
-  const contentH = Math.max(1, page.height - top - margin);
-  const pdfScale = Math.min(contentW / width, contentH / height);
-  return {
-    pdfScale,
-    originX: left - bounds.minX * pdfScale,
-    originY: top - bounds.minY * pdfScale
-  };
+function fitContentOnPage(project: LedWallProject, showDimensions: boolean, showWatermark: boolean) {
+  const cover = portLoadCoverMm(receivingPortLoads(project).length);
+  return fittedPdfPlacement(project, {
+    showDimensions,
+    showWatermark,
+    bottomReserveMm: cover ? cover.fromPageBottomMm + 2 : 0
+  });
 }
 
 function resolveFormat(options: PdfExportOptions): PdfPageSize | [number, number] {
@@ -600,14 +591,13 @@ function drawPdfImages(doc: jsPDF, images: CanvasImage[], x: number, y: number, 
 
 function drawPortLoadStrip(doc: jsPDF, project: LedWallProject, margin: number, pageWidth: number, pageHeight: number) {
   const loads = receivingPortLoads(project);
-  if (loads.length === 0) return;
-  const row = 4.2;
-  const bottom = pageHeight - 9;
-  const top = bottom - loads.length * row;
+  const cover = portLoadCoverMm(loads.length);
+  if (!cover) return;
+  const top = pageHeight - cover.fromPageBottomMm;
   doc.setFillColor(248, 250, 252);
-  doc.rect(0, top - 1.4, pageWidth, bottom - top + 1.4, "F");
+  doc.rect(0, top, pageWidth, cover.heightMm, "F");
   loads.forEach((load, index) => {
-    const y = top + index * row + 2.4;
+    const y = top + 1.4 + index * 4.2 + 2.4;
     const alert = !load.pixelsKnown || load.level !== "ok";
     const label = `Port ${load.port}`;
     const note = !load.pixelsKnown ? "set pixel size" : load.level === "over" ? "over limit" : load.level === "near" ? "near limit" : "within range";

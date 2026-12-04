@@ -1,13 +1,14 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { FieldGroup, NumberInput, SelectInput, TextInput } from "@/components/ui/Field";
 import { exportProjectPdf, type PdfExportOptions, type PdfScaleMode } from "@/lib/pdf";
 import { effectiveSheet, readableScalePercent } from "@/lib/sheet";
 import { generateProjectSvg } from "@/lib/svg";
-import { useEditorStore } from "@/store/editorStore";
+import { drawResolumeTestCard, exportResolumeTestVideo, resolumeTestLayout, TEST_VIDEO_SECONDS } from "@/lib/testVideo";
+import { useEditedProject, useEditorStore } from "@/store/editorStore";
 import type { SheetSettings } from "@/types/project";
 
 interface ExportDialogProps {
@@ -30,13 +31,41 @@ const initialLayers = {
 };
 
 export function ExportDialog({ open, onClose }: ExportDialogProps) {
-  const { project, updateSheet } = useEditorStore();
+  const { project, updateSheet, selectedPlacedId } = useEditorStore();
+  const edited = useEditedProject();
+  const previewRef = useRef<HTMLCanvasElement | null>(null);
   const [layers, setLayers] = useState(initialLayers);
   const [watermarkOn, setWatermarkOn] = useState(true);
   const [watermarkPassword, setWatermarkPassword] = useState("");
   const [watermarkError, setWatermarkError] = useState(false);
+  const [videoBusy, setVideoBusy] = useState(false);
+  const [videoMessage, setVideoMessage] = useState("");
   const sheet = project.sheet;
   const fitted = effectiveSheet(project);
+  const testLayout = resolumeTestLayout(edited);
+
+  useEffect(() => {
+    if (!open) return;
+    const layout = resolumeTestLayout(edited);
+    const canvas = previewRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!layout || !canvas || !ctx) return;
+    const scale = Math.min(1, 720 / layout.fileWidth);
+    canvas.width = Math.max(2, Math.round(layout.fileWidth * scale));
+    canvas.height = Math.max(2, Math.round(layout.fileHeight * scale));
+    const full = document.createElement("canvas");
+    const fullCtx = full.getContext("2d");
+    if (!fullCtx) return;
+    const started = performance.now();
+    let frame = 0;
+    const tick = (now: number) => {
+      drawResolumeTestCard(fullCtx, edited, ((now - started) / 1000) % TEST_VIDEO_SECONDS);
+      ctx.drawImage(full, 0, 0, canvas.width, canvas.height);
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [open, edited]);
 
   if (!open) return null;
 
@@ -68,6 +97,22 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
     anchor.download = `${project.projectName.replace(/\s+/g, "-").toLowerCase()}-mapping.svg`;
     anchor.click();
     URL.revokeObjectURL(url);
+  }
+
+  async function exportVideo() {
+    const state = useEditorStore.getState();
+    const placed = state.selectedPlacedId ? state.project.placedProjects.find((item) => item.id === state.selectedPlacedId) : null;
+    const current = placed?.project ?? state.project;
+    setVideoBusy(true);
+    setVideoMessage("Preparing the test card…");
+    try {
+      await exportResolumeTestVideo(current, (frame, total) => setVideoMessage(`Encoding ${frame} / ${total}`));
+      setVideoMessage("Saved the MP4. In Resolume, set the composition to this resolution and play it at 1:1.");
+    } catch (error) {
+      setVideoMessage(error instanceof Error ? error.message : "Could not export the video.");
+    } finally {
+      setVideoBusy(false);
+    }
   }
 
   function downloadPng() {
@@ -237,6 +282,26 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
         <div className="mt-4 rounded-xl border border-slate-700 bg-slate-950/70 p-3 text-xs text-slate-400">
           Fit on page 1 keeps the walls clear of the title. Dimension lines sit just outside the wall, with the width above it and the height
           beside it. Cabinet names, receiver routes, and AC loops stay on the sheet.
+        </div>
+
+        <div className="mt-4 rounded-xl border border-slate-700 bg-slate-950/70 p-3">
+          <div className="text-sm font-medium text-slate-100">Resolume test video</div>
+          <p className="mt-1 text-xs text-slate-400">
+            {testLayout
+              ? `${edited.projectName || "This wall"} · ${testLayout.width} × ${testLayout.height} px · ${testLayout.cabinets.length} cabinet${testLayout.cabinets.length === 1 ? "" : "s"}. A 10 second MP4 with color bars, the resolution, a clock, a moving diagonal, and a text card on each cabinet.`
+              : "Set the module pixel width and height first. The video uses that pixel size."}
+            {selectedPlacedId ? " This export uses the wall you are editing." : ""}
+            {testLayout && (testLayout.fileWidth !== testLayout.width || testLayout.fileHeight !== testLayout.height)
+              ? ` The file is ${testLayout.fileWidth} × ${testLayout.fileHeight} because H.264 needs even dimensions.`
+              : ""}
+          </p>
+          {testLayout ? <canvas ref={previewRef} className="mt-3 h-auto w-full rounded-lg bg-black" /> : null}
+          {videoMessage ? <p className="mt-2 text-xs text-sky-200">{videoMessage}</p> : null}
+          <div className="mt-3 flex justify-end">
+            <Button variant="secondary" disabled={!testLayout || videoBusy} onClick={() => void exportVideo()}>
+              {videoBusy ? "Encoding MP4…" : "Export MP4"}
+            </Button>
+          </div>
         </div>
 
         <div className="mt-5 flex justify-end gap-2">

@@ -353,24 +353,27 @@ function paintBurst(ctx: CanvasRenderingContext2D, x: number, y: number, width: 
 }
 
 function paintSeaWave(ctx: CanvasRenderingContext2D, width: number, height: number, timeSeconds: number) {
-  const progress = clamp(timeSeconds / TEST_VIDEO_SECONDS, 0, 1);
+  const downSeconds = TEST_VIDEO_SECONDS * 0.5;
   const amplitude = clamp(Math.min(width, height) * 0.042, 8, Math.min(width, height) * 0.08);
-  const downWavelength = clamp(width / 2.3, 56, width * 0.6);
-  const acrossWavelength = clamp(height / 2.3, 56, height * 0.6);
-  const phase = timeSeconds * 0.42;
-  const centerY = amplitude * 0.4 + progress * 0.68 * Math.max(0, height - amplitude * 2.2);
-  const centerX = amplitude * 0.4 + progress * 0.68 * Math.max(0, width - amplitude * 2.2);
-
+  const phase = timeSeconds * 0.35;
   ctx.save();
-  fillSwell(ctx, width, centerY + amplitude * 0.4, amplitude * 0.7, downWavelength * 1.2, phase + 1.4, amplitude * 2.2, 0.5);
-  fillSwell(ctx, width, centerY, amplitude, downWavelength, phase, amplitude * 2.5, 0.9);
-  strokeSwell(ctx, width, centerY, amplitude, downWavelength, phase, Math.max(2, amplitude * 0.16), "rgba(255,255,255,0.95)");
-  strokeSwell(ctx, width, centerY + amplitude * 0.12, amplitude * 0.9, downWavelength, phase, Math.max(1.5, amplitude * 0.09), "rgba(170,235,255,0.9)");
-
-  fillSwellAcross(ctx, height, centerX - amplitude * 0.35, amplitude * 0.72, acrossWavelength * 1.15, phase + 0.8, amplitude * 2.3, 0.48);
-  fillSwellAcross(ctx, height, centerX, amplitude, acrossWavelength, phase + 0.2, amplitude * 2.6, 0.82);
-  strokeSwellAcross(ctx, height, centerX, amplitude, acrossWavelength, phase + 0.2, Math.max(2, amplitude * 0.16), "rgba(255,255,255,0.95)");
-  strokeSwellAcross(ctx, height, centerX + amplitude * 0.12, amplitude * 0.88, acrossWavelength, phase + 0.2, Math.max(1.5, amplitude * 0.09), "rgba(170,235,255,0.9)");
+  if (timeSeconds < downSeconds) {
+    const progress = clamp(timeSeconds / downSeconds, 0, 1);
+    const downWavelength = clamp(width / 2.3, 56, width * 0.6);
+    const centerY = -amplitude * 2.2 + progress * (height + amplitude * 4.4);
+    fillSwell(ctx, width, centerY + amplitude * 0.4, amplitude * 0.7, downWavelength * 1.2, phase + 1.4, amplitude * 2.2, 0.5);
+    fillSwell(ctx, width, centerY, amplitude, downWavelength, phase, amplitude * 2.5, 0.9);
+    strokeSwell(ctx, width, centerY, amplitude, downWavelength, phase, Math.max(2, amplitude * 0.16), "rgba(255,255,255,0.95)");
+    strokeSwell(ctx, width, centerY + amplitude * 0.12, amplitude * 0.9, downWavelength, phase, Math.max(1.5, amplitude * 0.09), "rgba(170,235,255,0.9)");
+  } else {
+    const progress = clamp((timeSeconds - downSeconds) / (TEST_VIDEO_SECONDS - downSeconds), 0, 1);
+    const acrossWavelength = clamp(height / 2.3, 56, height * 0.6);
+    const centerX = -amplitude * 2.2 + progress * (width + amplitude * 4.4);
+    fillSwellAcross(ctx, height, centerX - amplitude * 0.35, amplitude * 0.72, acrossWavelength * 1.15, phase + 0.8, amplitude * 2.3, 0.48);
+    fillSwellAcross(ctx, height, centerX, amplitude, acrossWavelength, phase + 0.2, amplitude * 2.6, 0.82);
+    strokeSwellAcross(ctx, height, centerX, amplitude, acrossWavelength, phase + 0.2, Math.max(2, amplitude * 0.16), "rgba(255,255,255,0.95)");
+    strokeSwellAcross(ctx, height, centerX + amplitude * 0.12, amplitude * 0.88, acrossWavelength, phase + 0.2, Math.max(1.5, amplitude * 0.09), "rgba(170,235,255,0.9)");
+  }
   ctx.restore();
 }
 

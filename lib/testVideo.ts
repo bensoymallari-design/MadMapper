@@ -2,7 +2,7 @@ import { calculateCabinetLayout, calculateLayoutMetrics } from "@/lib/calculatio
 import type { LedWallProject } from "@/types/project";
 
 export const TEST_VIDEO_FPS = 30;
-export const TEST_VIDEO_SECONDS = 10;
+export const TEST_VIDEO_SECONDS = 16;
 
 const SPECTRUM = ["#ff0000", "#ff7f00", "#ffff00", "#00e000", "#00ffff", "#0040ff", "#d000ff", "#ff4f9a"];
 
@@ -355,11 +355,11 @@ function paintBurst(ctx: CanvasRenderingContext2D, x: number, y: number, width: 
 function paintSeaWave(ctx: CanvasRenderingContext2D, width: number, height: number, timeSeconds: number) {
   const downSeconds = TEST_VIDEO_SECONDS * 0.5;
   const amplitude = clamp(Math.min(width, height) * 0.042, 8, Math.min(width, height) * 0.08);
-  const phase = timeSeconds * 0.35;
   ctx.save();
   if (timeSeconds < downSeconds) {
     const progress = clamp(timeSeconds / downSeconds, 0, 1);
     const downWavelength = clamp(width / 2.3, 56, width * 0.6);
+    const phase = timeSeconds * (width / downWavelength / 4) * Math.PI * 2;
     const centerY = -amplitude * 2.2 + progress * (height + amplitude * 4.4);
     fillSwell(ctx, width, centerY + amplitude * 0.4, amplitude * 0.7, downWavelength * 1.2, phase + 1.4, amplitude * 2.2, 0.5);
     fillSwell(ctx, width, centerY, amplitude, downWavelength, phase, amplitude * 2.5, 0.9);
@@ -368,6 +368,7 @@ function paintSeaWave(ctx: CanvasRenderingContext2D, width: number, height: numb
   } else {
     const progress = clamp((timeSeconds - downSeconds) / (TEST_VIDEO_SECONDS - downSeconds), 0, 1);
     const acrossWavelength = clamp(height / 2.3, 56, height * 0.6);
+    const phase = timeSeconds * (height / acrossWavelength / 4) * Math.PI * 2;
     const centerX = -amplitude * 2.2 + progress * (width + amplitude * 4.4);
     fillSwellAcross(ctx, height, centerX - amplitude * 0.35, amplitude * 0.72, acrossWavelength * 1.15, phase + 0.8, amplitude * 2.3, 0.48);
     fillSwellAcross(ctx, height, centerX, amplitude, acrossWavelength, phase + 0.2, amplitude * 2.6, 0.82);

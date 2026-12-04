@@ -288,7 +288,7 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
           <div className="text-sm font-medium text-slate-100">Resolume test video</div>
           <p className="mt-1 text-xs text-slate-400">
             {testLayout
-              ? `${edited.projectName || "This wall"} · ${testLayout.width} × ${testLayout.height} px · ${testLayout.cabinets.length} cabinet${testLayout.cabinets.length === 1 ? "" : "s"}. A 10 second MP4 with color bars, the resolution, a clock, a moving diagonal, and a text card on each cabinet.`
+              ? `${edited.projectName || "This wall"} · ${testLayout.width} × ${testLayout.height} px · ${testLayout.cabinets.length} cabinet${testLayout.cabinets.length === 1 ? "" : "s"}. A 10 second MP4 in the Resolume test-card layout. A sea wave runs left to right while it travels from the top to the bottom, and each cabinet keeps its number.`
               : "Set the module pixel width and height first. The video uses that pixel size."}
             {selectedPlacedId ? " This export uses the wall you are editing." : ""}
             {testLayout && (testLayout.fileWidth !== testLayout.width || testLayout.fileHeight !== testLayout.height)

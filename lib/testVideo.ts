@@ -157,7 +157,6 @@ function paintCard(ctx: CanvasRenderingContext2D, project: LedWallProject, layou
 
   ctx.fillStyle = "#6e6e6e";
   ctx.fillRect(0, 0, width, height);
-  strokeGrid(ctx, width, height, geo.leftX, geo.leftY, geo.cell, "rgba(255,255,255,0.28)");
 
   ctx.strokeStyle = "rgba(255,255,255,0.92)";
   ctx.lineWidth = geo.line;
@@ -185,6 +184,7 @@ function paintCard(ctx: CanvasRenderingContext2D, project: LedWallProject, layou
   ctx.arc(geo.cx, geo.cy, geo.radius, 0, Math.PI * 2);
   ctx.stroke();
 
+  strokeModuleGrid(ctx, layout);
   paintSeaWave(ctx, width, height, timeSeconds);
 
   ctx.strokeStyle = "rgba(255,255,255,0.95)";
@@ -249,34 +249,28 @@ function gridStep(modulePixels: number, width: number, height: number) {
   return Math.max(4, step);
 }
 
-function strokeGrid(
-  ctx: CanvasRenderingContext2D,
-  width: number,
-  height: number,
-  originX: number,
-  originY: number,
-  cell: number,
-  color: string
-) {
+function strokeModuleGrid(ctx: CanvasRenderingContext2D, layout: ResolumeTestLayout) {
+  const stepX = Math.max(1, Math.round(layout.modulePixelWidth));
+  const stepY = Math.max(1, Math.round(layout.modulePixelHeight));
+  const regions = layout.cabinets.length
+    ? layout.cabinets
+    : [{ x: 0, y: 0, width: layout.width, height: layout.height }];
+
   ctx.beginPath();
-  ctx.strokeStyle = color;
+  ctx.strokeStyle = "rgba(255,255,255,0.72)";
   ctx.lineWidth = 1;
-  for (let x = originX; x <= width; x += cell) {
-    ctx.moveTo(Math.round(x) + 0.5, 0);
-    ctx.lineTo(Math.round(x) + 0.5, height);
-  }
-  for (let x = originX - cell; x >= 0; x -= cell) {
-    ctx.moveTo(Math.round(x) + 0.5, 0);
-    ctx.lineTo(Math.round(x) + 0.5, height);
-  }
-  for (let y = originY; y <= height; y += cell) {
-    ctx.moveTo(0, Math.round(y) + 0.5);
-    ctx.lineTo(width, Math.round(y) + 0.5);
-  }
-  for (let y = originY - cell; y >= 0; y -= cell) {
-    ctx.moveTo(0, Math.round(y) + 0.5);
-    ctx.lineTo(width, Math.round(y) + 0.5);
-  }
+  regions.forEach((region) => {
+    for (let x = region.x + stepX; x <= region.x + region.width - 1; x += stepX) {
+      const line = Math.round(x) + 0.5;
+      ctx.moveTo(line, region.y);
+      ctx.lineTo(line, region.y + region.height);
+    }
+    for (let y = region.y + stepY; y <= region.y + region.height - 1; y += stepY) {
+      const line = Math.round(y) + 0.5;
+      ctx.moveTo(region.x, line);
+      ctx.lineTo(region.x + region.width, line);
+    }
+  });
   ctx.stroke();
 }
 

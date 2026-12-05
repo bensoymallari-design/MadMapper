@@ -107,10 +107,53 @@ export function flowsFromReceivingRoutes(project: LedWallProject): VideoFlowLaye
   const byId = new Map(layout.cabinets.map((cabinet) => [cabinet.id, cabinet.index]));
   return (project.routing?.routes ?? [])
     .map((route, index) => ({
-      id: route.id || `route-layer-${index + 1}`,
+      id: route.id || `route-loop-${index + 1}`,
       cabinetIndexes: route.cabinetIds.map((id) => byId.get(id)).filter((value): value is number => typeof value === "number")
     }))
     .filter((layer) => layer.cabinetIndexes.length > 0);
+}
+
+/**
+ * Split cabinet rows into route loops. Each band of `rowsPerLoop` physical
+ * cabinet rows becomes one loop; cabinets are ordered left-to-right, then
+ * top-to-bottom inside the band. With arrange "chain", each loop becomes one
+ * horizontal row on the processor canvas — e.g. 4 cabinet rows with
+ * rowsPerLoop=2 folds into 2 single-row layers.
+ */
+export function flowsFromCabinetRowBands(project: LedWallProject, rowsPerLoop = 1): VideoFlowLayer[] {
+  const layout = resolumeTestLayout(project);
+  if (!layout || layout.cabinets.length === 0) return [];
+  const rowsPer = Math.max(1, Math.round(rowsPerLoop) || 1);
+  const rowYs = [...new Set(layout.cabinets.map((cabinet) => cabinet.y))].sort((left, right) => left - right);
+  const layers: VideoFlowLayer[] = [];
+  for (let start = 0; start < rowYs.length; start += rowsPer) {
+    const band = new Set(rowYs.slice(start, start + rowsPer));
+    const ordered = layout.cabinets
+      .filter((cabinet) => band.has(cabinet.y))
+      .sort((left, right) => left.y - right.y || left.x - right.x);
+    if (ordered.length === 0) continue;
+    layers.push({
+      id: `row-loop-${layers.length + 1}`,
+      cabinetIndexes: ordered.map((cabinet) => cabinet.index)
+    });
+  }
+  return layers;
+}
+
+/** Split all cabinet rows evenly across `loopCount` route loops. */
+export function flowsFromCabinetRowSplit(project: LedWallProject, loopCount: number): VideoFlowLayer[] {
+  const layout = resolumeTestLayout(project);
+  if (!layout || layout.cabinets.length === 0) return [];
+  const rowYs = [...new Set(layout.cabinets.map((cabinet) => cabinet.y))];
+  const loops = Math.max(1, Math.min(rowYs.length, Math.round(loopCount) || 1));
+  const rowsPerLoop = Math.max(1, Math.ceil(rowYs.length / loops));
+  return flowsFromCabinetRowBands(project, rowsPerLoop);
+}
+
+export function cabinetRowCount(project: LedWallProject) {
+  const layout = resolumeTestLayout(project);
+  if (!layout) return 0;
+  return new Set(layout.cabinets.map((cabinet) => cabinet.y)).size;
 }
 
 export interface TestVideoPlan {
@@ -328,7 +371,7 @@ function paintFlowOverlays(ctx: CanvasRenderingContext2D, layout: ResolumeTestLa
         ctx.beginPath();
         ctx.arc(x, y, Math.max(4, Math.min(cabinet.width, cabinet.height) * 0.06), 0, Math.PI * 2);
         ctx.fill();
-        const label = `${flowIndex + 1}.${index + 1}`;
+        const label = `L${flowIndex + 1}-${index + 1}`;
         const size = Math.max(10, Math.min(cabinet.width, cabinet.height) * 0.1);
         ctx.font = `700 ${size}px Arial, Helvetica, sans-serif`;
         ctx.textAlign = "left";

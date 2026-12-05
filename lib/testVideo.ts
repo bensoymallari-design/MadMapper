@@ -8,6 +8,7 @@ const SPECTRUM = ["#ff0000", "#ff7f00", "#ffff00", "#00e000", "#00ffff", "#0040f
 
 export interface TestCabinet {
   index: number;
+  id: string;
   x: number;
   y: number;
   width: number;
@@ -25,6 +26,24 @@ export interface ResolumeTestLayout {
   modulePixelWidth: number;
   modulePixelHeight: number;
   cabinets: TestCabinet[];
+}
+
+export type VideoFlowArrange = "spatial" | "chain";
+
+/** wall = original screen shape (panels as built). processor = divided/stacked canvas for the LED processor. */
+export type VideoOutputShape = "wall" | "processor";
+
+export interface VideoFlowLayer {
+  id: string;
+  cabinetIndexes: number[];
+}
+
+export interface TestVideoOptions {
+  maxSliceWidth?: number;
+  flows?: VideoFlowLayer[];
+  arrange?: VideoFlowArrange;
+  /** Defaults to wall so the MP4 matches the physical screen; processor stacks mapping layers. */
+  outputShape?: VideoOutputShape;
 }
 
 export function resolumeTestLayout(project: LedWallProject): ResolumeTestLayout | null {
@@ -45,6 +64,7 @@ export function resolumeTestLayout(project: LedWallProject): ResolumeTestLayout 
       const bottom = clamp(Math.round((cabinet.y + cabinet.height) * scaleY), 0, height);
       return {
         index: cabinet.index,
+        id: cabinet.id,
         x,
         y,
         width: right - x,
@@ -67,6 +87,32 @@ export function resolumeTestLayout(project: LedWallProject): ResolumeTestLayout 
   };
 }
 
+/**
+ * True when the module's millimeter aspect and pixel aspect point opposite ways
+ * (for example a tall physical module with a wide pixel size). That makes a
+ * portrait wall export as a landscape Resolume card.
+ */
+export function modulePixelAspectMismatch(project: LedWallProject) {
+  const { width, height, pixelWidth, pixelHeight } = project.module;
+  if (width <= 0 || height <= 0 || pixelWidth <= 0 || pixelHeight <= 0) return false;
+  if (width === height || pixelWidth === pixelHeight) return false;
+  const physicalPortrait = height > width;
+  const pixelPortrait = pixelHeight > pixelWidth;
+  return physicalPortrait !== pixelPortrait;
+}
+
+export function flowsFromReceivingRoutes(project: LedWallProject): VideoFlowLayer[] {
+  const layout = resolumeTestLayout(project);
+  if (!layout) return [];
+  const byId = new Map(layout.cabinets.map((cabinet) => [cabinet.id, cabinet.index]));
+  return (project.routing?.routes ?? [])
+    .map((route, index) => ({
+      id: route.id || `route-layer-${index + 1}`,
+      cabinetIndexes: route.cabinetIds.map((id) => byId.get(id)).filter((value): value is number => typeof value === "number")
+    }))
+    .filter((layer) => layer.cabinetIndexes.length > 0);
+}
+
 export interface TestVideoPlan {
   slices: ResolumeTestLayout[];
   contentWidth: number;
@@ -74,19 +120,50 @@ export interface TestVideoPlan {
   fileWidth: number;
   fileHeight: number;
   divided: boolean;
+  mode: "wall" | "auto" | "cabinet";
+  outputShape: VideoOutputShape;
+  flows: VideoFlowLayer[];
+}
+
+function normalizeOptions(options?: number | TestVideoOptions): TestVideoOptions {
+  if (typeof options === "number") return { maxSliceWidth: options, outputShape: "processor" };
+  return options ?? {};
 }
 
 /**
- * Cut a long wall into processor outputs on cabinet edges and stack those
- * slices. The top slice is the left of the wall. A limit at least as wide
- * as the wall keeps the original single test card.
+ * Plan the Resolume test MP4.
+ *
+ * - wall (default): one card at the original screen pixel size so the wall
+ *   panels look like the built layout (PROTEC signal-patch / screen view).
+ * - processor: divide on cabinet edges or cabinet-flow layers and stack those
+ *   slices into a compact canvas for the LED processor mapping.
  */
-export function planResolumeTestVideo(project: LedWallProject, maxSliceWidth = Number.POSITIVE_INFINITY): TestVideoPlan | null {
+export function planResolumeTestVideo(project: LedWallProject, options?: number | TestVideoOptions): TestVideoPlan | null {
   const layout = resolumeTestLayout(project);
   if (!layout) return null;
-  const limit = Math.max(2, Math.round(maxSliceWidth) || layout.width);
-  const ranges = sliceRanges(layout, limit);
-  const slices = ranges.map((range) => sliceLayout(layout, range.x, range.width));
+  const opts = normalizeOptions(options);
+  const flows = (opts.flows ?? []).filter((layer) => layer.cabinetIndexes.length > 0);
+  const outputShape: VideoOutputShape = opts.outputShape ?? "wall";
+
+  if (outputShape === "wall") {
+    return {
+      slices: [layout],
+      contentWidth: layout.width,
+      contentHeight: layout.height,
+      fileWidth: layout.fileWidth,
+      fileHeight: layout.fileHeight,
+      divided: false,
+      mode: "wall",
+      outputShape,
+      flows
+    };
+  }
+
+  const slices =
+    flows.length > 0
+      ? flows.map((layer) => sliceFromFlow(layout, layer.cabinetIndexes, opts.arrange ?? "spatial"))
+      : autoSlices(layout, opts.maxSliceWidth ?? Number.POSITIVE_INFINITY);
+  if (slices.length === 0) return null;
   const contentWidth = Math.max(...slices.map((slice) => slice.width));
   const contentHeight = slices.reduce((sum, slice) => sum + slice.height, 0);
   return {
@@ -95,8 +172,16 @@ export function planResolumeTestVideo(project: LedWallProject, maxSliceWidth = N
     contentHeight,
     fileWidth: contentWidth + (contentWidth % 2),
     fileHeight: contentHeight + (contentHeight % 2),
-    divided: slices.length > 1
+    divided: slices.length > 1,
+    mode: flows.length > 0 ? "cabinet" : "auto",
+    outputShape,
+    flows
   };
+}
+
+function autoSlices(layout: ResolumeTestLayout, maxSliceWidth: number) {
+  const limit = Math.max(2, Math.round(maxSliceWidth) || layout.width);
+  return sliceRanges(layout, limit).map((range) => sliceLayout(layout, range.x, range.width));
 }
 
 function sliceRanges(layout: ResolumeTestLayout, maxWidth: number) {
@@ -145,13 +230,52 @@ function sliceLayout(layout: ResolumeTestLayout, sourceX: number, width: number)
   };
 }
 
+function sliceFromFlow(layout: ResolumeTestLayout, cabinetIndexes: number[], arrange: VideoFlowArrange): ResolumeTestLayout {
+  const byIndex = new Map(layout.cabinets.map((cabinet) => [cabinet.index, cabinet]));
+  const ordered = cabinetIndexes.map((index) => byIndex.get(index)).filter((cabinet): cabinet is TestCabinet => Boolean(cabinet));
+  if (ordered.length === 0) {
+    return { ...layout, width: Math.max(2, layout.modulePixelWidth), height: Math.max(2, layout.modulePixelHeight), cabinets: [] };
+  }
+
+  if (arrange === "chain") {
+    let x = 0;
+    const height = Math.max(...ordered.map((cabinet) => cabinet.height));
+    const cabinets = ordered.map((cabinet) => {
+      const next = { ...cabinet, x, y: 0 };
+      x += cabinet.width;
+      return next;
+    });
+    return {
+      ...layout,
+      width: Math.max(2, x),
+      height: Math.max(2, height),
+      fileWidth: Math.max(2, x),
+      fileHeight: Math.max(2, height),
+      cabinets
+    };
+  }
+
+  const minX = Math.min(...ordered.map((cabinet) => cabinet.x));
+  const minY = Math.min(...ordered.map((cabinet) => cabinet.y));
+  const maxX = Math.max(...ordered.map((cabinet) => cabinet.x + cabinet.width));
+  const maxY = Math.max(...ordered.map((cabinet) => cabinet.y + cabinet.height));
+  return {
+    ...layout,
+    width: Math.max(2, maxX - minX),
+    height: Math.max(2, maxY - minY),
+    fileWidth: Math.max(2, maxX - minX),
+    fileHeight: Math.max(2, maxY - minY),
+    cabinets: ordered.map((cabinet) => ({ ...cabinet, x: cabinet.x - minX, y: cabinet.y - minY }))
+  };
+}
+
 export function drawResolumeTestCard(
   ctx: CanvasRenderingContext2D,
   project: LedWallProject,
   timeSeconds: number,
-  maxSliceWidth = Number.POSITIVE_INFINITY
+  options?: number | TestVideoOptions
 ) {
-  const plan = planResolumeTestVideo(project, maxSliceWidth);
+  const plan = planResolumeTestVideo(project, options);
   if (!plan) return;
   if (ctx.canvas.width !== plan.fileWidth || ctx.canvas.height !== plan.fileHeight) {
     ctx.canvas.width = plan.fileWidth;
@@ -165,9 +289,59 @@ export function drawResolumeTestCard(
     ctx.save();
     ctx.translate(0, y);
     paintCard(ctx, project, slice, timeSeconds);
+    if (plan.outputShape === "wall" && plan.flows.length > 0) paintFlowOverlays(ctx, slice, plan.flows);
     if (plan.divided) paintSliceBadge(ctx, index, plan.slices.length, slice);
     ctx.restore();
     y += slice.height;
+  });
+}
+
+const FLOW_OVERLAY_COLORS = ["#38bdf8", "#34d399", "#fbbf24", "#f472b6", "#a78bfa", "#fb7185"];
+
+function paintFlowOverlays(ctx: CanvasRenderingContext2D, layout: ResolumeTestLayout, flows: VideoFlowLayer[]) {
+  const byIndex = new Map(layout.cabinets.map((cabinet) => [cabinet.index, cabinet]));
+  flows.forEach((flow, flowIndex) => {
+    const color = FLOW_OVERLAY_COLORS[flowIndex % FLOW_OVERLAY_COLORS.length];
+    const cabinets = flow.cabinetIndexes.map((index) => byIndex.get(index)).filter((cabinet): cabinet is TestCabinet => Boolean(cabinet));
+    if (cabinets.length === 0) return;
+    ctx.save();
+    cabinets.forEach((cabinet) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(2, Math.min(cabinet.width, cabinet.height) * 0.035);
+      ctx.strokeRect(cabinet.x + 2, cabinet.y + 2, cabinet.width - 4, cabinet.height - 4);
+    });
+    if (cabinets.length > 1) {
+      ctx.strokeStyle = color;
+      ctx.fillStyle = color;
+      ctx.lineWidth = Math.max(2, Math.min(layout.width, layout.height) * 0.006);
+      ctx.beginPath();
+      cabinets.forEach((cabinet, index) => {
+        const x = cabinet.x + cabinet.width / 2;
+        const y = cabinet.y + cabinet.height / 2;
+        if (index === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      cabinets.forEach((cabinet, index) => {
+        const x = cabinet.x + cabinet.width / 2;
+        const y = cabinet.y + cabinet.height / 2;
+        ctx.beginPath();
+        ctx.arc(x, y, Math.max(4, Math.min(cabinet.width, cabinet.height) * 0.06), 0, Math.PI * 2);
+        ctx.fill();
+        const label = `${flowIndex + 1}.${index + 1}`;
+        const size = Math.max(10, Math.min(cabinet.width, cabinet.height) * 0.1);
+        ctx.font = `700 ${size}px Arial, Helvetica, sans-serif`;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+        ctx.lineWidth = Math.max(2, size * 0.18);
+        ctx.strokeStyle = "rgba(0,0,0,0.85)";
+        ctx.strokeText(label, cabinet.x + 6, cabinet.y + 6);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(label, cabinet.x + 6, cabinet.y + 6);
+        ctx.fillStyle = color;
+      });
+    }
+    ctx.restore();
   });
 }
 
@@ -188,15 +362,15 @@ function paintSliceBadge(ctx: CanvasRenderingContext2D, index: number, count: nu
 export async function exportResolumeTestVideo(
   project: LedWallProject,
   onProgress?: (frame: number, total: number) => void,
-  maxSliceWidth = Number.POSITIVE_INFINITY
+  options?: number | TestVideoOptions
 ) {
-  const plan = planResolumeTestVideo(project, maxSliceWidth);
+  const plan = planResolumeTestVideo(project, options);
   if (!plan) throw new Error("Set the module pixel width and height before exporting a test video.");
   if (plan.fileWidth > 16384 || plan.fileHeight > 16384) {
     throw new Error(
       plan.divided
-        ? "The stacked video is larger than 16384 pixels. Raise the output width so fewer slices are stacked."
-        : "This wall is larger than 16384 pixels. Lower the module pixel size, or set a smaller processor output width."
+        ? "The stacked video is larger than 16384 pixels. Raise the processor output size so fewer slices are stacked."
+        : "This wall is larger than 16384 pixels. Lower the module pixel size, or set a smaller processor output size."
     );
   }
 
@@ -224,7 +398,7 @@ export async function exportResolumeTestVideo(
 
   const total = TEST_VIDEO_FPS * TEST_VIDEO_SECONDS;
   for (let frame = 0; frame < total; frame += 1) {
-    drawResolumeTestCard(ctx, project, frame / TEST_VIDEO_FPS, maxSliceWidth);
+    drawResolumeTestCard(ctx, project, frame / TEST_VIDEO_FPS, options);
     await source.add(frame / TEST_VIDEO_FPS, 1 / TEST_VIDEO_FPS, { keyFrame: frame % TEST_VIDEO_FPS === 0 });
     if (onProgress && (frame % 10 === 0 || frame === total - 1)) onProgress(frame + 1, total);
   }

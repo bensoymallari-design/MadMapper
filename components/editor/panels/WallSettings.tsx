@@ -3,6 +3,7 @@
 import { AlertTriangle } from "lucide-react";
 import { annotationFonts } from "@/lib/annotations";
 import { calculateLayoutMetrics, validateDimensions } from "@/lib/calculations";
+import { modulePixelAspectMismatch } from "@/lib/testVideo";
 import { useEditedProject, useEditorStore } from "@/store/editorStore";
 import { FieldGroup, NumberInput, SelectInput, TextInput } from "@/components/ui/Field";
 
@@ -121,6 +122,26 @@ export function WallSettingsPanel() {
           <NumberInput value={project.module.pixelHeight} onValueChange={(value) => updateModuleSettings({ pixelHeight: value })} />
         </FieldGroup>
       </div>
+      {modulePixelAspectMismatch(project) ? (
+        <div className="rounded-lg border border-amber-500/40 bg-amber-950/25 p-3 text-xs text-amber-100">
+          <p>
+            Pixel size aspect does not match the module shape. A tall wall can export as a wide Resolume video. Swap the pixel width and height if
+            the modules are mounted as drawn.
+          </p>
+          <button
+            type="button"
+            className="mt-2 rounded-md border border-amber-400/40 bg-amber-950/40 px-2.5 py-1.5 text-amber-50 hover:bg-amber-900/50"
+            onClick={() =>
+              updateModuleSettings({
+                pixelWidth: project.module.pixelHeight,
+                pixelHeight: project.module.pixelWidth
+              })
+            }
+          >
+            Swap pixel width / height
+          </button>
+        </div>
+      ) : null}
 
       <div className="rounded-xl border border-slate-700 bg-slate-950/70 p-3">
         <div className="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-sky-200">Calculated Layout</div>

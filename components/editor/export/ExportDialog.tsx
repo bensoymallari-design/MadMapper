@@ -1,13 +1,24 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { FieldGroup, NumberInput, SelectInput, TextInput } from "@/components/ui/Field";
 import { exportProjectPdf, type PdfExportOptions, type PdfScaleMode } from "@/lib/pdf";
 import { effectiveSheet, readableScalePercent } from "@/lib/sheet";
 import { generateProjectSvg } from "@/lib/svg";
-import { drawResolumeTestCard, exportResolumeTestVideo, planResolumeTestVideo, resolumeTestLayout, TEST_VIDEO_SECONDS } from "@/lib/testVideo";
+import {
+  drawResolumeTestCard,
+  exportResolumeTestVideo,
+  flowsFromReceivingRoutes,
+  modulePixelAspectMismatch,
+  planResolumeTestVideo,
+  resolumeTestLayout,
+  TEST_VIDEO_SECONDS,
+  type TestVideoOptions,
+  type VideoFlowArrange,
+  type VideoFlowLayer
+} from "@/lib/testVideo";
 import { useEditedProject, useEditorStore } from "@/store/editorStore";
 import type { SheetSettings } from "@/types/project";
 
@@ -18,6 +29,7 @@ interface ExportDialogProps {
 
 const WATERMARK_PASSWORD = "1989";
 const WATERMARK_EMAIL = "jhonjubenmallari@gmail.com";
+const FLOW_COLORS = ["#38bdf8", "#34d399", "#fbbf24", "#f472b6", "#a78bfa", "#fb7185"];
 
 const initialLayers = {
   showHeader: true,
@@ -30,10 +42,13 @@ const initialLayers = {
   detailPages: false
 };
 
+type VideoMode = "auto" | "cabinet";
+
 export function ExportDialog({ open, onClose }: ExportDialogProps) {
-  const { project, updateSheet, selectedPlacedId } = useEditorStore();
+  const { project, updateSheet, updateModuleSettings, selectedPlacedId } = useEditorStore();
   const edited = useEditedProject();
   const previewRef = useRef<HTMLCanvasElement | null>(null);
+  const pickerRef = useRef<HTMLCanvasElement | null>(null);
   const [layers, setLayers] = useState(initialLayers);
   const [watermarkOn, setWatermarkOn] = useState(true);
   const [watermarkPassword, setWatermarkPassword] = useState("");
@@ -41,14 +56,27 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
   const [videoBusy, setVideoBusy] = useState(false);
   const [videoMessage, setVideoMessage] = useState("");
   const [outputWidth, setOutputWidth] = useState(3840);
+  const [videoMode, setVideoMode] = useState<VideoMode>("auto");
+  const [arrange, setArrange] = useState<VideoFlowArrange>("spatial");
+  const [flows, setFlows] = useState<VideoFlowLayer[]>([]);
+  const [activeFlowId, setActiveFlowId] = useState<string | null>(null);
   const sheet = project.sheet;
   const fitted = effectiveSheet(project);
   const testLayout = resolumeTestLayout(edited);
-  const videoPlan = planResolumeTestVideo(edited, outputWidth);
+  const aspectMismatch = modulePixelAspectMismatch(edited);
+  const videoOptions = useMemo<TestVideoOptions>(
+    () =>
+      videoMode === "cabinet"
+        ? { flows, arrange }
+        : { maxSliceWidth: outputWidth },
+    [videoMode, flows, arrange, outputWidth]
+  );
+  const videoPlan = planResolumeTestVideo(edited, videoOptions);
+  const activeFlow = flows.find((flow) => flow.id === activeFlowId) ?? null;
 
   useEffect(() => {
     if (!open) return;
-    const layout = planResolumeTestVideo(edited, outputWidth);
+    const layout = planResolumeTestVideo(edited, videoOptions);
     const canvas = previewRef.current;
     const ctx = canvas?.getContext("2d");
     if (!layout || !canvas || !ctx) return;
@@ -61,13 +89,24 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
     const started = performance.now();
     let frame = 0;
     const tick = (now: number) => {
-      drawResolumeTestCard(fullCtx, edited, ((now - started) / 1000) % TEST_VIDEO_SECONDS, outputWidth);
+      drawResolumeTestCard(fullCtx, edited, ((now - started) / 1000) % TEST_VIDEO_SECONDS, videoOptions);
       ctx.drawImage(full, 0, 0, canvas.width, canvas.height);
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [open, edited, outputWidth]);
+  }, [open, edited, videoOptions]);
+
+  useEffect(() => {
+    if (!open || videoMode !== "cabinet" || !testLayout) return;
+    const canvas = pickerRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return;
+    const scale = Math.min(1, 520 / testLayout.width, 320 / testLayout.height);
+    canvas.width = Math.max(2, Math.round(testLayout.width * scale));
+    canvas.height = Math.max(2, Math.round(testLayout.height * scale));
+    paintCabinetPicker(ctx, testLayout, flows, activeFlowId, scale);
+  }, [open, videoMode, testLayout, flows, activeFlowId]);
 
   if (!open) return null;
 
@@ -105,14 +144,20 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
     const state = useEditorStore.getState();
     const placed = state.selectedPlacedId ? state.project.placedProjects.find((item) => item.id === state.selectedPlacedId) : null;
     const current = placed?.project ?? state.project;
+    const options: TestVideoOptions =
+      videoMode === "cabinet" ? { flows, arrange } : { maxSliceWidth: outputWidth };
+    if (videoMode === "cabinet" && flows.every((flow) => flow.cabinetIndexes.length === 0)) {
+      setVideoMessage("Start a layer and click cabinets on the map before exporting.");
+      return;
+    }
     setVideoBusy(true);
     setVideoMessage("Preparing the test card…");
     try {
-      const plan = planResolumeTestVideo(current, outputWidth);
-      await exportResolumeTestVideo(current, (frame, total) => setVideoMessage(`Encoding ${frame} / ${total}`), outputWidth);
+      const plan = planResolumeTestVideo(current, options);
+      await exportResolumeTestVideo(current, (frame, total) => setVideoMessage(`Encoding ${frame} / ${total}`), options);
       setVideoMessage(
         plan?.divided
-          ? `Saved the divided MP4 at ${plan.contentWidth} × ${plan.contentHeight}. In Resolume, set the composition to that size and play it at 1:1. The top slice is the left of the wall.`
+          ? `Saved the divided MP4 at ${plan.contentWidth} × ${plan.contentHeight}. In Resolume, set the composition to that size and play it at 1:1. The top slice is layer 1.`
           : "Saved the MP4. In Resolume, set the composition to this resolution and play it at 1:1."
       );
     } catch (error) {
@@ -142,6 +187,80 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
       URL.revokeObjectURL(url);
     };
     image.src = url;
+  }
+
+  function startFlowLayer() {
+    setVideoMode("cabinet");
+    const empty = flows.find((flow) => flow.cabinetIndexes.length === 0);
+    if (empty) {
+      setActiveFlowId(empty.id);
+      return;
+    }
+    const id = `flow-${Date.now()}`;
+    setFlows((current) => [...current, { id, cabinetIndexes: [] }]);
+    setActiveFlowId(id);
+  }
+
+  function nextFlowLayer() {
+    const id = `flow-${Date.now()}`;
+    setFlows((current) => [...current.filter((flow) => flow.cabinetIndexes.length > 0), { id, cabinetIndexes: [] }]);
+    setActiveFlowId(id);
+  }
+
+  function clearFlows() {
+    setFlows([]);
+    setActiveFlowId(null);
+  }
+
+  function useReceiverRoutes() {
+    const next = flowsFromReceivingRoutes(edited);
+    setFlows(next);
+    setActiveFlowId(next[next.length - 1]?.id ?? null);
+    setVideoMode("cabinet");
+    setVideoMessage(
+      next.length
+        ? `Loaded ${next.length} layer${next.length === 1 ? "" : "s"} from receiver-card routes.`
+        : "No receiver-card routes to load. Build routes on the canvas first, or click cabinets here."
+    );
+  }
+
+  function addCabinetToActiveFlow(cabinetIndex: number) {
+    if (!activeFlowId) {
+      const id = `flow-${Date.now()}`;
+      setFlows([{ id, cabinetIndexes: [cabinetIndex] }]);
+      setActiveFlowId(id);
+      return;
+    }
+    setFlows((current) =>
+      current.map((flow) => {
+        if (flow.id !== activeFlowId) return flow;
+        if (flow.cabinetIndexes.includes(cabinetIndex)) return flow;
+        return { ...flow, cabinetIndexes: [...flow.cabinetIndexes, cabinetIndex] };
+      })
+    );
+  }
+
+  function onPickerClick(event: MouseEvent<HTMLCanvasElement>) {
+    if (!testLayout || !pickerRef.current) return;
+    const rect = pickerRef.current.getBoundingClientRect();
+    const scaleX = testLayout.width / Math.max(1, rect.width);
+    const scaleY = testLayout.height / Math.max(1, rect.height);
+    const x = (event.clientX - rect.left) * scaleX;
+    const y = (event.clientY - rect.top) * scaleY;
+    const hit = [...testLayout.cabinets]
+      .reverse()
+      .find((cabinet) => x >= cabinet.x && x <= cabinet.x + cabinet.width && y >= cabinet.y && y <= cabinet.y + cabinet.height);
+    if (hit) addCabinetToActiveFlow(hit.index);
+  }
+
+  function swapModulePixels() {
+    updateModuleSettings({
+      pixelWidth: edited.module.pixelHeight,
+      pixelHeight: edited.module.pixelWidth
+    });
+    setVideoMessage(
+      `Swapped module pixels to ${edited.module.pixelHeight} × ${edited.module.pixelWidth}. The wall resolution now follows the physical orientation.`
+    );
   }
 
   return (
@@ -299,19 +418,132 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
               : "Set the module pixel width and height first. The video uses that pixel size."}
             {selectedPlacedId ? " This export uses the wall you are editing." : ""}
           </p>
-          {testLayout && videoPlan ? (
-            <div className="mt-3">
-              <FieldGroup label="Processor output width (px)">
-                <NumberInput min={2} value={outputWidth} onValueChange={(value) => setOutputWidth(Math.max(2, Math.round(value)))} />
-              </FieldGroup>
-              <p className="mt-2 text-xs text-slate-400">
-                {videoPlan.divided
-                  ? `The long wall is cut on cabinet edges into ${videoPlan.slices.length} slices and stacked, so the video matches the divided mapping instead of the full strip. Top slice is the left of the wall. Slices ${videoPlan.slices.map((slice) => `${slice.width}×${slice.height}`).join(", ")}. Video ${videoPlan.contentWidth} × ${videoPlan.contentHeight}.`
-                  : `One test card for the whole wall, ${videoPlan.contentWidth} × ${videoPlan.contentHeight}. Lower the output width to divide a long screen the way the processor mapping does.`}
-                {videoPlan.fileWidth !== videoPlan.contentWidth || videoPlan.fileHeight !== videoPlan.contentHeight
-                  ? ` The file is ${videoPlan.fileWidth} × ${videoPlan.fileHeight} because H.264 needs even dimensions.`
-                  : ""}
+
+          {aspectMismatch ? (
+            <div className="mt-3 rounded-lg border border-amber-500/40 bg-amber-950/30 p-3 text-xs text-amber-100">
+              <p>
+                Module pixels look swapped for this wall. The physical module is{" "}
+                {edited.module.height > edited.module.width ? "taller than wide" : "wider than tall"}, but the pixel size is the other way
+                around, so a portrait wall exports as a landscape video ({testLayout ? `${testLayout.width} × ${testLayout.height}` : "—"}).
               </p>
+              <div className="mt-2">
+                <Button type="button" size="sm" variant="secondary" onClick={swapModulePixels}>
+                  Swap pixel width / height
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
+          {testLayout ? (
+            <div className="mt-3 space-y-3">
+              <FieldGroup label="Video mapping">
+                <SelectInput
+                  value={videoMode}
+                  onChange={(event) => {
+                    const mode = event.target.value as VideoMode;
+                    setVideoMode(mode);
+                    if (mode === "cabinet" && flows.length === 0) startFlowLayer();
+                  }}
+                >
+                  <option value="auto">Auto by processor width</option>
+                  <option value="cabinet">Cabinet flow layers</option>
+                </SelectInput>
+              </FieldGroup>
+
+              {videoMode === "auto" ? (
+                <>
+                  <FieldGroup label="Processor output width (px)">
+                    <NumberInput min={2} value={outputWidth} onValueChange={(value) => setOutputWidth(Math.max(2, Math.round(value)))} />
+                  </FieldGroup>
+                  <p className="text-xs text-slate-400">
+                    {videoPlan?.divided
+                      ? `The long wall is cut on cabinet edges into ${videoPlan.slices.length} slices and stacked. Top slice is the left of the wall. Slices ${videoPlan.slices.map((slice) => `${slice.width}×${slice.height}`).join(", ")}. Video ${videoPlan.contentWidth} × ${videoPlan.contentHeight}.`
+                      : `One test card for the whole wall, ${videoPlan?.contentWidth ?? testLayout.width} × ${videoPlan?.contentHeight ?? testLayout.height}. Lower the output width to divide a long screen the way the processor mapping does.`}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <div className="rounded-lg border border-sky-500/30 bg-sky-950/20 p-3 text-xs text-sky-100">
+                    Start a layer, then click cabinets in data order. Use Next layer to continue the flow on the next stacked band of the
+                    video. You can also load layers from the receiver-card routes already drawn on the canvas.
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button type="button" size="sm" variant={activeFlowId ? "secondary" : "primary"} onClick={startFlowLayer}>
+                      Start layer
+                    </Button>
+                    <Button type="button" size="sm" variant="primary" disabled={flows.length === 0} onClick={nextFlowLayer}>
+                      Next layer
+                    </Button>
+                    <Button type="button" size="sm" variant="secondary" onClick={useReceiverRoutes}>
+                      Use receiver routes
+                    </Button>
+                    <Button type="button" size="sm" variant="danger" disabled={flows.length === 0} onClick={clearFlows}>
+                      Clear flows
+                    </Button>
+                  </div>
+                  <FieldGroup label="Cabinet arrange in each layer">
+                    <SelectInput value={arrange} onChange={(event) => setArrange(event.target.value as VideoFlowArrange)}>
+                      <option value="spatial">Keep wall positions</option>
+                      <option value="chain">Chain in click order</option>
+                    </SelectInput>
+                  </FieldGroup>
+                  <canvas
+                    ref={pickerRef}
+                    className="h-auto max-h-72 w-full cursor-crosshair rounded-lg border border-slate-700 bg-slate-900 object-contain"
+                    onClick={onPickerClick}
+                  />
+                  <div className="space-y-1.5">
+                    {flows.length === 0 ? (
+                      <p className="text-xs text-slate-500">No layers yet. Start a layer, then click CAB 1, CAB 2, …</p>
+                    ) : (
+                      flows.map((flow, index) => {
+                        const color = FLOW_COLORS[index % FLOW_COLORS.length];
+                        const selected = flow.id === activeFlowId;
+                        return (
+                          <button
+                            key={flow.id}
+                            type="button"
+                            className={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-xs ${
+                              selected ? "border-sky-400/70 bg-sky-950/40 text-sky-50" : "border-slate-800 bg-slate-950/60 text-slate-300"
+                            }`}
+                            onClick={() => setActiveFlowId(flow.id)}
+                          >
+                            <span className="flex items-center gap-2">
+                              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: color }} />
+                              Layer {index + 1}
+                              {selected ? " · clicking" : ""}
+                            </span>
+                            <span className="font-mono text-slate-400">
+                              {flow.cabinetIndexes.length
+                                ? flow.cabinetIndexes.map((cabinet) => `CAB ${cabinet}`).join(" → ")
+                                : "click cabinets"}
+                            </span>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-400">
+                    {activeFlow
+                      ? `Active layer has ${activeFlow.cabinetIndexes.length} cabinet${activeFlow.cabinetIndexes.length === 1 ? "" : "s"}. Click another cabinet to extend this flow, or Next layer to stack another band.`
+                      : "Start a layer to begin the mapping flow."}
+                    {videoPlan
+                      ? ` Video ${videoPlan.contentWidth} × ${videoPlan.contentHeight}${
+                          videoPlan.contentHeight > videoPlan.contentWidth
+                            ? " (portrait)"
+                            : videoPlan.contentWidth > videoPlan.contentHeight
+                              ? " (landscape)"
+                              : ""
+                        }.`
+                      : ""}
+                  </p>
+                </>
+              )}
+              {videoPlan && (videoPlan.fileWidth !== videoPlan.contentWidth || videoPlan.fileHeight !== videoPlan.contentHeight) ? (
+                <p className="text-xs text-slate-500">
+                  The file is {videoPlan.fileWidth} × {videoPlan.fileHeight} because H.264 needs even dimensions.
+                </p>
+              ) : null}
             </div>
           ) : null}
           {testLayout ? <canvas ref={previewRef} className="mt-3 h-auto max-h-80 w-full rounded-lg bg-black object-contain" /> : null}
@@ -346,4 +578,46 @@ function Toggle({ label, checked, onChange }: { label: string; checked: boolean;
       <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
     </label>
   );
+}
+
+function paintCabinetPicker(
+  ctx: CanvasRenderingContext2D,
+  layout: NonNullable<ReturnType<typeof resolumeTestLayout>>,
+  flows: VideoFlowLayer[],
+  activeFlowId: string | null,
+  scale: number
+) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = "#0f172a";
+  ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  ctx.save();
+  ctx.scale(scale, scale);
+  ctx.fillStyle = "#1e293b";
+  ctx.fillRect(0, 0, layout.width, layout.height);
+
+  const membership = new Map<number, number>();
+  flows.forEach((flow, flowIndex) => {
+    flow.cabinetIndexes.forEach((cabinetIndex) => membership.set(cabinetIndex, flowIndex));
+  });
+
+  layout.cabinets.forEach((cabinet) => {
+    const flowIndex = membership.get(cabinet.index);
+    const inActive = activeFlowId ? flows.find((flow) => flow.id === activeFlowId)?.cabinetIndexes.includes(cabinet.index) : false;
+    ctx.fillStyle = flowIndex === undefined ? "rgba(51,65,85,0.95)" : `${FLOW_COLORS[flowIndex % FLOW_COLORS.length]}55`;
+    ctx.fillRect(cabinet.x, cabinet.y, cabinet.width, cabinet.height);
+    ctx.strokeStyle = inActive ? "#f8fafc" : flowIndex === undefined ? "#64748b" : FLOW_COLORS[flowIndex % FLOW_COLORS.length];
+    ctx.lineWidth = Math.max(2, 2 / scale);
+    ctx.strokeRect(cabinet.x + 1, cabinet.y + 1, cabinet.width - 2, cabinet.height - 2);
+
+    const label = `CAB ${cabinet.index}`;
+    const order = flowIndex === undefined ? -1 : (flows[flowIndex]?.cabinetIndexes.indexOf(cabinet.index) ?? -1) + 1;
+    const text = order > 0 ? `${label} · ${order}` : label;
+    const size = Math.max(12, Math.min(cabinet.width, cabinet.height) * 0.14);
+    ctx.font = `700 ${size}px Arial, Helvetica, sans-serif`;
+    ctx.fillStyle = "#f8fafc";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, cabinet.x + cabinet.width / 2, cabinet.y + cabinet.height / 2);
+  });
+  ctx.restore();
 }

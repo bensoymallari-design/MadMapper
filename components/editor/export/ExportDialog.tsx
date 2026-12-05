@@ -250,9 +250,11 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
     setArrange("chain");
     setOutputShape("processor");
     const loopCount = next.length;
-    setVideoMessage(
+      setVideoMessage(
       next.length
-        ? `Built ${loopCount} route loop${loopCount === 1 ? "" : "s"} from cabinet rows (${rows} row${rows === 1 ? "" : "s"} per loop → one processor row each). Video will stack those rows.`
+        ? `Built ${loopCount} route loop${loopCount === 1 ? "" : "s"} from cabinet rows (${rows} row${
+            rows === 1 ? "" : "s"
+          } per loop, serpentine within each loop → one processor row each). Video will stack those rows.`
         : "No cabinets to divide into row loops yet."
     );
   }
@@ -523,7 +525,8 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
                   <div className="rounded-lg border border-sky-500/30 bg-sky-950/20 p-3 text-xs text-sky-100">
                     Build route loops like receiver ports: click cabinets in cable order for Loop 1, then Next loop for Loop 2. Cabinets show{" "}
                     <span className="font-mono">L1-1</span>, <span className="font-mono">L1-2</span>… To fold a tall wall (for example 4 cabinet
-                    rows divided by 2 into single processor rows), set rows per loop and press Build row loops.
+                    rows divided by 2 into single processor rows), set rows per loop and press Build row loops. Multi-row loops snake
+                    continuously (row 1 left→right, row 2 right→left) so the path does not jump back to the start of the next row.
                   </div>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                     <FieldGroup label="Rows per loop">

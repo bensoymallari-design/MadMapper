@@ -115,10 +115,10 @@ export function flowsFromReceivingRoutes(project: LedWallProject): VideoFlowLaye
 
 /**
  * Split cabinet rows into route loops. Each band of `rowsPerLoop` physical
- * cabinet rows becomes one loop; cabinets are ordered left-to-right, then
- * top-to-bottom inside the band. With arrange "chain", each loop becomes one
- * horizontal row on the processor canvas — e.g. 4 cabinet rows with
- * rowsPerLoop=2 folds into 2 single-row layers.
+ * cabinet rows becomes one continuous loop in serpentine order (row 1 L→R,
+ * row 2 R→L, …) so the path does not jump back to the start of the next row.
+ * With arrange "chain", each loop becomes one horizontal row on the processor
+ * canvas — e.g. 4 cabinet rows with rowsPerLoop=2 folds into 2 single-row layers.
  */
 export function flowsFromCabinetRowBands(project: LedWallProject, rowsPerLoop = 1): VideoFlowLayer[] {
   const layout = resolumeTestLayout(project);
@@ -127,10 +127,11 @@ export function flowsFromCabinetRowBands(project: LedWallProject, rowsPerLoop = 
   const rowYs = [...new Set(layout.cabinets.map((cabinet) => cabinet.y))].sort((left, right) => left - right);
   const layers: VideoFlowLayer[] = [];
   for (let start = 0; start < rowYs.length; start += rowsPer) {
-    const band = new Set(rowYs.slice(start, start + rowsPer));
-    const ordered = layout.cabinets
-      .filter((cabinet) => band.has(cabinet.y))
-      .sort((left, right) => left.y - right.y || left.x - right.x);
+    const bandYs = rowYs.slice(start, start + rowsPer);
+    const ordered = orderCabinetsSerpentine(
+      layout.cabinets.filter((cabinet) => bandYs.includes(cabinet.y)),
+      bandYs
+    );
     if (ordered.length === 0) continue;
     layers.push({
       id: `row-loop-${layers.length + 1}`,
@@ -138,6 +139,17 @@ export function flowsFromCabinetRowBands(project: LedWallProject, rowsPerLoop = 
     });
   }
   return layers;
+}
+
+/** Within a row band: even rows left→right, odd rows right→left (continuous U-turn). */
+function orderCabinetsSerpentine(cabinets: TestCabinet[], bandYs: number[]) {
+  const ordered: TestCabinet[] = [];
+  bandYs.forEach((y, rowInBand) => {
+    const rowCabinets = cabinets.filter((cabinet) => cabinet.y === y).sort((left, right) => left.x - right.x);
+    if (rowInBand % 2 === 1) rowCabinets.reverse();
+    ordered.push(...rowCabinets);
+  });
+  return ordered;
 }
 
 /** Split all cabinet rows evenly across `loopCount` route loops. */

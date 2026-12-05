@@ -253,11 +253,19 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
 
   function onPickerClick(event: MouseEvent<HTMLCanvasElement>) {
     if (!testLayout || !pickerRef.current) return;
-    const rect = pickerRef.current.getBoundingClientRect();
-    const scaleX = testLayout.width / Math.max(1, rect.width);
-    const scaleY = testLayout.height / Math.max(1, rect.height);
-    const x = (event.clientX - rect.left) * scaleX;
-    const y = (event.clientY - rect.top) * scaleY;
+    const canvas = pickerRef.current;
+    const rect = canvas.getBoundingClientRect();
+    // object-contain / max-height letterboxes the bitmap inside the element box.
+    const scale = Math.min(rect.width / Math.max(1, canvas.width), rect.height / Math.max(1, canvas.height));
+    const drawnWidth = canvas.width * scale;
+    const drawnHeight = canvas.height * scale;
+    const offsetX = (rect.width - drawnWidth) / 2;
+    const offsetY = (rect.height - drawnHeight) / 2;
+    const localX = event.clientX - rect.left - offsetX;
+    const localY = event.clientY - rect.top - offsetY;
+    if (localX < 0 || localY < 0 || localX > drawnWidth || localY > drawnHeight) return;
+    const x = (localX / drawnWidth) * testLayout.width;
+    const y = (localY / drawnHeight) * testLayout.height;
     const hit = [...testLayout.cabinets]
       .reverse()
       .find((cabinet) => x >= cabinet.x && x <= cabinet.x + cabinet.width && y >= cabinet.y && y <= cabinet.y + cabinet.height);
@@ -519,7 +527,7 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
                   ) : null}
                   <canvas
                     ref={pickerRef}
-                    className="h-auto max-h-72 w-full cursor-crosshair rounded-lg border border-slate-700 bg-slate-900 object-contain"
+                    className="mx-auto block h-auto max-h-72 w-auto max-w-full cursor-crosshair rounded-lg border border-slate-700 bg-slate-900"
                     onClick={onPickerClick}
                   />
                   <div className="space-y-1.5">

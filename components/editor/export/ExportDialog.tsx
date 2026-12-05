@@ -173,7 +173,7 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
         setVideoMessage(
           `Saved the wall-screen MP4 at ${plan.contentWidth} × ${plan.contentHeight}. This matches the original panel layout. In Resolume, set the composition to that size and play it at 1:1.`
         );
-      } else if (plan?.divided) {
+      } else if (plan && plan.flows.length > 1) {
         setVideoMessage(
           `Saved one processor MP4 at ${plan.contentWidth} × ${plan.contentHeight}${
             plan.loopJoin === "continue"

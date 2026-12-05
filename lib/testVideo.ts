@@ -152,6 +152,52 @@ function orderCabinetsSerpentine(cabinets: TestCabinet[], bandYs: number[]) {
   return ordered;
 }
 
+function cabinetRowYs(layout: ResolumeTestLayout) {
+  return [...new Set(layout.cabinets.map((cabinet) => cabinet.y))].sort((left, right) => left - right);
+}
+
+function bandYsForCabinet(layout: ResolumeTestLayout, cabinetIndex: number, rowsPerLoop: number) {
+  const rowsPer = Math.max(1, Math.round(rowsPerLoop) || 1);
+  const rowYs = cabinetRowYs(layout);
+  const cabinet = layout.cabinets.find((item) => item.index === cabinetIndex);
+  if (!cabinet) return [] as number[];
+  const rowIndex = rowYs.indexOf(cabinet.y);
+  if (rowIndex < 0) return [] as number[];
+  const start = Math.floor(rowIndex / rowsPer) * rowsPer;
+  return rowYs.slice(start, start + rowsPer);
+}
+
+/**
+ * Full serpentine cabinet order for the band that contains `cabinetIndex`
+ * (same sizing as Build row loops / rows-per-loop).
+ */
+export function serpentineBandForCabinet(project: LedWallProject, cabinetIndex: number, rowsPerLoop = 1): number[] {
+  const layout = resolumeTestLayout(project);
+  if (!layout) return [];
+  const bandYs = bandYsForCabinet(layout, cabinetIndex, rowsPerLoop);
+  if (bandYs.length === 0) return [];
+  return orderCabinetsSerpentine(
+    layout.cabinets.filter((cabinet) => bandYs.includes(cabinet.y)),
+    bandYs
+  ).map((cabinet) => cabinet.index);
+}
+
+/**
+ * True when the loop already includes every cabinet on the first physical row
+ * of its band, so the user can "end" that row and keep the next row on the
+ * same loop (serpentine), matching Build row loops.
+ */
+export function loopFinishedFirstRowOfBand(project: LedWallProject, cabinetIndexes: number[], rowsPerLoop = 1) {
+  const layout = resolumeTestLayout(project);
+  if (!layout || cabinetIndexes.length === 0) return false;
+  const bandYs = bandYsForCabinet(layout, cabinetIndexes[0], rowsPerLoop);
+  if (bandYs.length === 0) return false;
+  const firstRow = layout.cabinets.filter((cabinet) => cabinet.y === bandYs[0]).map((cabinet) => cabinet.index);
+  if (firstRow.length === 0) return false;
+  const selected = new Set(cabinetIndexes);
+  return firstRow.every((index) => selected.has(index));
+}
+
 /** Split all cabinet rows evenly across `loopCount` route loops. */
 export function flowsFromCabinetRowSplit(project: LedWallProject, loopCount: number): VideoFlowLayer[] {
   const layout = resolumeTestLayout(project);

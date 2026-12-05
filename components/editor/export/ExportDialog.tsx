@@ -13,9 +13,11 @@ import {
   exportResolumeTestVideo,
   flowsFromCabinetRowBands,
   flowsFromReceivingRoutes,
+  loopFinishedFirstRowOfBand,
   modulePixelAspectMismatch,
   planResolumeTestVideo,
   resolumeTestLayout,
+  serpentineBandForCabinet,
   TEST_VIDEO_SECONDS,
   type TestVideoOptions,
   type VideoFlowArrange,
@@ -223,6 +225,33 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
     setActiveFlowId(id);
   }
 
+  function endLoop() {
+    setFlows((current) => current.filter((flow) => flow.cabinetIndexes.length > 0));
+    setActiveFlowId(null);
+    setVideoMessage("Loop ended. Start loop or Next loop for another layer, or keep building row bands on a loop.");
+  }
+
+  /** End the first row of this loop and keep the next row(s) on the same layer (serpentine), like Build row loops. */
+  function completeBandOnActiveLoop() {
+    if (!activeFlow) {
+      setVideoMessage("Start a loop and click at least one cabinet on the first row first.");
+      return;
+    }
+    const anchor = activeFlow.cabinetIndexes[0];
+    const band = serpentineBandForCabinet(edited, anchor, rowsPerLoop);
+    if (band.length === 0) {
+      setVideoMessage("Could not find a cabinet band for this loop.");
+      return;
+    }
+    setFlows((current) => current.map((flow) => (flow.id === activeFlow.id ? { ...flow, cabinetIndexes: band } : flow)));
+    setArrange("chain");
+    setOutputShape("processor");
+    setProcessorMode("cabinet");
+    setVideoMessage(
+      `Same loop continued through ${rowsPerLoop} row${rowsPerLoop === 1 ? "" : "s"} (serpentine). Second row stays on this layer — do not start a new loop yet.`
+    );
+  }
+
   function clearFlows() {
     setFlows([]);
     setActiveFlowId(null);
@@ -261,18 +290,39 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
 
   function addCabinetToActiveFlow(cabinetIndex: number) {
     if (!activeFlowId) {
-      const id = `flow-${Date.now()}`;
+      const id = `loop-${Date.now()}`;
       setFlows([{ id, cabinetIndexes: [cabinetIndex] }]);
       setActiveFlowId(id);
+      if (rowsPerLoop > 1) {
+        setVideoMessage(
+          `Loop started on CAB ${cabinetIndex}. Click along the first row, then End row · same loop to keep the next row on this layer (like Build row loops with ${rowsPerLoop} rows).`
+        );
+      }
       return;
     }
-    setFlows((current) =>
-      current.map((flow) => {
+    setFlows((current) => {
+      const next = current.map((flow) => {
         if (flow.id !== activeFlowId) return flow;
         if (flow.cabinetIndexes.includes(cabinetIndex)) return flow;
         return { ...flow, cabinetIndexes: [...flow.cabinetIndexes, cabinetIndex] };
-      })
-    );
+      });
+      const active = next.find((flow) => flow.id === activeFlowId);
+      if (active && rowsPerLoop > 1 && loopFinishedFirstRowOfBand(edited, active.cabinetIndexes, rowsPerLoop)) {
+        const band = serpentineBandForCabinet(edited, active.cabinetIndexes[0], rowsPerLoop);
+        if (band.length > active.cabinetIndexes.length) {
+          setArrange("chain");
+          setOutputShape("processor");
+          setProcessorMode("cabinet");
+          setVideoMessage(
+            `First row complete — filled the rest of this band on the same loop (serpentine). Second row stays Layer/Loop ${
+              next.findIndex((flow) => flow.id === activeFlowId) + 1
+            }.`
+          );
+          return next.map((flow) => (flow.id === activeFlowId ? { ...flow, cabinetIndexes: band } : flow));
+        }
+      }
+      return next;
+    });
   }
 
   function onPickerClick(event: MouseEvent<HTMLCanvasElement>) {
@@ -523,10 +573,10 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
               {showCabinetFlows ? (
                 <>
                   <div className="rounded-lg border border-sky-500/30 bg-sky-950/20 p-3 text-xs text-sky-100">
-                    Build route loops like receiver ports: click cabinets in cable order for Loop 1, then Next loop for Loop 2. Cabinets show{" "}
-                    <span className="font-mono">L1-1</span>, <span className="font-mono">L1-2</span>… To fold a tall wall (for example 4 cabinet
-                    rows divided by 2 into single processor rows), set rows per loop and press Build row loops. Multi-row loops snake
-                    continuously (row 1 left→right, row 2 right→left) so the path does not jump back to the start of the next row.
+                    Manual loops match Build row loops: set rows per loop (e.g. 2), Start loop, click along the first row, then{" "}
+                    <span className="font-semibold">End row · same loop</span> so the second row stays on the same layer and snakes
+                    right→left. Do not press Next loop until that band is done. Or use Build row loops to fill every band at once.
+                    Cabinets show <span className="font-mono">L1-1</span>, <span className="font-mono">L1-2</span>…
                   </div>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                     <FieldGroup label="Rows per loop">
@@ -553,8 +603,20 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
                     <Button type="button" size="sm" variant={activeFlowId ? "secondary" : "primary"} onClick={startFlowLayer}>
                       Start loop
                     </Button>
-                    <Button type="button" size="sm" variant="primary" disabled={flows.length === 0} onClick={nextFlowLayer}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="primary"
+                      disabled={!activeFlow || activeFlow.cabinetIndexes.length === 0}
+                      onClick={completeBandOnActiveLoop}
+                    >
+                      End row · same loop
+                    </Button>
+                    <Button type="button" size="sm" variant="secondary" disabled={flows.length === 0} onClick={nextFlowLayer}>
                       Next loop
+                    </Button>
+                    <Button type="button" size="sm" variant="secondary" disabled={!activeFlowId} onClick={endLoop}>
+                      End loop
                     </Button>
                     <Button type="button" size="sm" variant="secondary" onClick={useReceiverRoutes}>
                       Use receiver routes
@@ -611,9 +673,9 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
                     {activeFlow
                       ? `Loop ${activeLoopNumber} has ${activeFlow.cabinetIndexes.length} cabinet${
                           activeFlow.cabinetIndexes.length === 1 ? "" : "s"
-                        }. Click another cabinet to continue this route loop${
-                          outputShape === "processor" ? ", or Next loop for the next stacked row" : ""
-                        }.`
+                        }. Click along the first row, then End row · same loop so row 2 stays on this layer${
+                          rowsPerLoop > 1 ? ` (${rowsPerLoop} rows/loop)` : ""
+                        }. Use Next loop only for the next stacked band.`
                       : "Start a loop to begin the cabinet video route."}
                     {videoPlan
                       ? ` Video ${videoPlan.contentWidth} × ${videoPlan.contentHeight}${

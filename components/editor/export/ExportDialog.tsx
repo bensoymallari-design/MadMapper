@@ -8,8 +8,10 @@ import { exportProjectPdf, type PdfExportOptions, type PdfScaleMode } from "@/li
 import { effectiveSheet, readableScalePercent } from "@/lib/sheet";
 import { generateProjectSvg } from "@/lib/svg";
 import {
+  cabinetRowCount,
   drawResolumeTestCard,
   exportResolumeTestVideo,
+  flowsFromCabinetRowBands,
   flowsFromReceivingRoutes,
   modulePixelAspectMismatch,
   planResolumeTestVideo,
@@ -59,13 +61,15 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
   const [outputWidth, setOutputWidth] = useState(3840);
   const [outputShape, setOutputShape] = useState<VideoOutputShape>("wall");
   const [processorMode, setProcessorMode] = useState<ProcessorDivideMode>("cabinet");
-  const [arrange, setArrange] = useState<VideoFlowArrange>("spatial");
+  const [arrange, setArrange] = useState<VideoFlowArrange>("chain");
   const [flows, setFlows] = useState<VideoFlowLayer[]>([]);
   const [activeFlowId, setActiveFlowId] = useState<string | null>(null);
+  const [rowsPerLoop, setRowsPerLoop] = useState(1);
   const sheet = project.sheet;
   const fitted = effectiveSheet(project);
   const testLayout = resolumeTestLayout(edited);
   const aspectMismatch = modulePixelAspectMismatch(edited);
+  const rowCount = cabinetRowCount(edited);
   const showCabinetFlows = outputShape === "wall" || processorMode === "cabinet";
   const videoOptions = useMemo<TestVideoOptions>(() => {
     if (outputShape === "wall") return { outputShape: "wall", flows, arrange };
@@ -74,6 +78,7 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
   }, [outputShape, processorMode, flows, arrange, outputWidth]);
   const videoPlan = planResolumeTestVideo(edited, videoOptions);
   const activeFlow = flows.find((flow) => flow.id === activeFlowId) ?? null;
+  const activeLoopNumber = activeFlow ? flows.findIndex((flow) => flow.id === activeFlow.id) + 1 : 0;
 
   useEffect(() => {
     if (!open) return;
@@ -207,13 +212,13 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
       setActiveFlowId(empty.id);
       return;
     }
-    const id = `flow-${Date.now()}`;
+    const id = `loop-${Date.now()}`;
     setFlows((current) => [...current, { id, cabinetIndexes: [] }]);
     setActiveFlowId(id);
   }
 
   function nextFlowLayer() {
-    const id = `flow-${Date.now()}`;
+    const id = `loop-${Date.now()}`;
     setFlows((current) => [...current.filter((flow) => flow.cabinetIndexes.length > 0), { id, cabinetIndexes: [] }]);
     setActiveFlowId(id);
   }
@@ -228,10 +233,27 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
     setFlows(next);
     setActiveFlowId(next[next.length - 1]?.id ?? null);
     setProcessorMode("cabinet");
+    setArrange("chain");
     setVideoMessage(
       next.length
-        ? `Loaded ${next.length} mapping flow${next.length === 1 ? "" : "s"} from receiver-card routes.`
+        ? `Loaded ${next.length} route loop${next.length === 1 ? "" : "s"} from receiver-card routes.`
         : "No receiver-card routes to load. Build routes on the canvas first, or click cabinets here."
+    );
+  }
+
+  function buildRowLoops() {
+    const rows = Math.max(1, Math.min(Math.max(1, rowCount), Math.round(rowsPerLoop) || 1));
+    const next = flowsFromCabinetRowBands(edited, rows);
+    setFlows(next);
+    setActiveFlowId(next[0]?.id ?? null);
+    setProcessorMode("cabinet");
+    setArrange("chain");
+    setOutputShape("processor");
+    const loopCount = next.length;
+    setVideoMessage(
+      next.length
+        ? `Built ${loopCount} route loop${loopCount === 1 ? "" : "s"} from cabinet rows (${rows} row${rows === 1 ? "" : "s"} per loop → one processor row each). Video will stack those rows.`
+        : "No cabinets to divide into row loops yet."
     );
   }
 
@@ -477,7 +499,7 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
                       if (mode === "cabinet" && flows.length === 0) startFlowLayer();
                     }}
                   >
-                    <option value="cabinet">Cabinet flow layers</option>
+                    <option value="cabinet">Cabinet route loops</option>
                     <option value="auto">Auto by processor width</option>
                   </SelectInput>
                 </FieldGroup>
@@ -499,29 +521,50 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
               {showCabinetFlows ? (
                 <>
                   <div className="rounded-lg border border-sky-500/30 bg-sky-950/20 p-3 text-xs text-sky-100">
-                    {outputShape === "wall"
-                      ? "Click cabinets to mark mapping flows on the original screen video (like MP/BP paths). The video size stays the wall. Switch to Divided processor canvas if you need those flows stacked into a processor composition."
-                      : "Start a layer, then click cabinets in data order. Use Next layer to continue the flow onto the next stacked band of the processor canvas. You can also load layers from receiver-card routes."}
+                    Build route loops like receiver ports: click cabinets in cable order for Loop 1, then Next loop for Loop 2. Cabinets show{" "}
+                    <span className="font-mono">L1-1</span>, <span className="font-mono">L1-2</span>… To fold a tall wall (for example 4 cabinet
+                    rows divided by 2 into single processor rows), set rows per loop and press Build row loops.
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    <FieldGroup label="Rows per loop">
+                      <NumberInput
+                        min={1}
+                        value={rowsPerLoop}
+                        onValueChange={(value) => setRowsPerLoop(Math.max(1, Math.min(Math.max(1, rowCount), Math.round(value) || 1)))}
+                      />
+                    </FieldGroup>
+                    <div className="flex items-end">
+                      <Button type="button" size="sm" variant="secondary" className="w-full" disabled={rowCount === 0} onClick={buildRowLoops}>
+                        Build row loops
+                      </Button>
+                    </div>
+                    <div className="flex items-end text-[11px] leading-snug text-slate-400">
+                      {rowCount > 0
+                        ? `${rowCount} cabinet row${rowCount === 1 ? "" : "s"} on wall → ${Math.ceil(rowCount / Math.max(1, rowsPerLoop))} loop${
+                            Math.ceil(rowCount / Math.max(1, rowsPerLoop)) === 1 ? "" : "s"
+                          }, each chained as one row.`
+                        : "Enable cabinets to divide rows."}
+                    </div>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <Button type="button" size="sm" variant={activeFlowId ? "secondary" : "primary"} onClick={startFlowLayer}>
-                      Start layer
+                      Start loop
                     </Button>
                     <Button type="button" size="sm" variant="primary" disabled={flows.length === 0} onClick={nextFlowLayer}>
-                      Next layer
+                      Next loop
                     </Button>
                     <Button type="button" size="sm" variant="secondary" onClick={useReceiverRoutes}>
                       Use receiver routes
                     </Button>
                     <Button type="button" size="sm" variant="danger" disabled={flows.length === 0} onClick={clearFlows}>
-                      Clear flows
+                      Clear loops
                     </Button>
                   </div>
                   {outputShape === "processor" ? (
-                    <FieldGroup label="Cabinet arrange in each layer">
+                    <FieldGroup label="Cabinets in each loop">
                       <SelectInput value={arrange} onChange={(event) => setArrange(event.target.value as VideoFlowArrange)}>
+                        <option value="chain">One row in click order</option>
                         <option value="spatial">Keep wall positions</option>
-                        <option value="chain">Chain in click order</option>
                       </SelectInput>
                     </FieldGroup>
                   ) : null}
@@ -532,7 +575,7 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
                   />
                   <div className="space-y-1.5">
                     {flows.length === 0 ? (
-                      <p className="text-xs text-slate-500">No flows yet. Start a layer, then click CAB 1, CAB 2, …</p>
+                      <p className="text-xs text-slate-500">No route loops yet. Start a loop and click cabinets, or Build row loops.</p>
                     ) : (
                       flows.map((flow, index) => {
                         const color = FLOW_COLORS[index % FLOW_COLORS.length];
@@ -548,12 +591,12 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
                           >
                             <span className="flex items-center gap-2">
                               <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: color }} />
-                              Layer {index + 1}
+                              Loop {index + 1}
                               {selected ? " · clicking" : ""}
                             </span>
                             <span className="font-mono text-slate-400">
                               {flow.cabinetIndexes.length
-                                ? flow.cabinetIndexes.map((cabinet) => `CAB ${cabinet}`).join(" → ")
+                                ? flow.cabinetIndexes.map((cabinet, order) => `L${index + 1}-${order + 1} CAB ${cabinet}`).join(" → ")
                                 : "click cabinets"}
                             </span>
                           </button>
@@ -563,8 +606,12 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
                   </div>
                   <p className="text-xs text-slate-400">
                     {activeFlow
-                      ? `Active layer has ${activeFlow.cabinetIndexes.length} cabinet${activeFlow.cabinetIndexes.length === 1 ? "" : "s"}. Click another cabinet to extend this flow${outputShape === "processor" ? ", or Next layer to stack another band" : ""}.`
-                      : "Start a layer to begin the mapping flow."}
+                      ? `Loop ${activeLoopNumber} has ${activeFlow.cabinetIndexes.length} cabinet${
+                          activeFlow.cabinetIndexes.length === 1 ? "" : "s"
+                        }. Click another cabinet to continue this route loop${
+                          outputShape === "processor" ? ", or Next loop for the next stacked row" : ""
+                        }.`
+                      : "Start a loop to begin the cabinet video route."}
                     {videoPlan
                       ? ` Video ${videoPlan.contentWidth} × ${videoPlan.contentHeight}${
                           videoPlan.contentHeight > videoPlan.contentWidth
@@ -633,29 +680,51 @@ function paintCabinetPicker(
   ctx.fillStyle = "#1e293b";
   ctx.fillRect(0, 0, layout.width, layout.height);
 
-  const membership = new Map<number, number>();
+  const membership = new Map<number, { loop: number; order: number }>();
   flows.forEach((flow, flowIndex) => {
-    flow.cabinetIndexes.forEach((cabinetIndex) => membership.set(cabinetIndex, flowIndex));
+    flow.cabinetIndexes.forEach((cabinetIndex, order) => membership.set(cabinetIndex, { loop: flowIndex + 1, order: order + 1 }));
+  });
+
+  const byIndex = new Map(layout.cabinets.map((cabinet) => [cabinet.index, cabinet]));
+  flows.forEach((flow, flowIndex) => {
+    const color = FLOW_COLORS[flowIndex % FLOW_COLORS.length];
+    const path = flow.cabinetIndexes.map((index) => byIndex.get(index)).filter(Boolean) as typeof layout.cabinets;
+    if (path.length < 2) return;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(2, Math.min(layout.width, layout.height) * 0.008);
+    ctx.beginPath();
+    path.forEach((cabinet, index) => {
+      const x = cabinet.x + cabinet.width / 2;
+      const y = cabinet.y + cabinet.height / 2;
+      if (index === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
   });
 
   layout.cabinets.forEach((cabinet) => {
-    const flowIndex = membership.get(cabinet.index);
+    const member = membership.get(cabinet.index);
     const inActive = activeFlowId ? flows.find((flow) => flow.id === activeFlowId)?.cabinetIndexes.includes(cabinet.index) : false;
-    ctx.fillStyle = flowIndex === undefined ? "rgba(51,65,85,0.95)" : `${FLOW_COLORS[flowIndex % FLOW_COLORS.length]}55`;
+    const color = member ? FLOW_COLORS[(member.loop - 1) % FLOW_COLORS.length] : "#64748b";
+    ctx.fillStyle = member ? `${color}55` : "rgba(51,65,85,0.95)";
     ctx.fillRect(cabinet.x, cabinet.y, cabinet.width, cabinet.height);
-    ctx.strokeStyle = inActive ? "#f8fafc" : flowIndex === undefined ? "#64748b" : FLOW_COLORS[flowIndex % FLOW_COLORS.length];
+    ctx.strokeStyle = inActive ? "#f8fafc" : color;
     ctx.lineWidth = Math.max(2, 2 / scale);
     ctx.strokeRect(cabinet.x + 1, cabinet.y + 1, cabinet.width - 2, cabinet.height - 2);
 
-    const label = `CAB ${cabinet.index}`;
-    const order = flowIndex === undefined ? -1 : (flows[flowIndex]?.cabinetIndexes.indexOf(cabinet.index) ?? -1) + 1;
-    const text = order > 0 ? `${label} · ${order}` : label;
-    const size = Math.max(12, Math.min(cabinet.width, cabinet.height) * 0.14);
-    ctx.font = `700 ${size}px Arial, Helvetica, sans-serif`;
+    const title = member ? `L${member.loop}-${member.order}` : `CAB ${cabinet.index}`;
+    const subtitle = member ? `CAB ${cabinet.index}` : "";
+    const size = Math.max(11, Math.min(cabinet.width, cabinet.height) * (member ? 0.16 : 0.14));
+    ctx.font = `800 ${size}px Arial, Helvetica, sans-serif`;
     ctx.fillStyle = "#f8fafc";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(text, cabinet.x + cabinet.width / 2, cabinet.y + cabinet.height / 2);
+    ctx.fillText(title, cabinet.x + cabinet.width / 2, cabinet.y + cabinet.height / 2 - (subtitle ? size * 0.35 : 0));
+    if (subtitle) {
+      ctx.font = `600 ${Math.max(9, size * 0.55)}px Arial, Helvetica, sans-serif`;
+      ctx.fillStyle = "#cbd5e1";
+      ctx.fillText(subtitle, cabinet.x + cabinet.width / 2, cabinet.y + cabinet.height / 2 + size * 0.45);
+    }
   });
   ctx.restore();
 }

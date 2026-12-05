@@ -7,7 +7,7 @@ import { FieldGroup, NumberInput, SelectInput, TextInput } from "@/components/ui
 import { exportProjectPdf, type PdfExportOptions, type PdfScaleMode } from "@/lib/pdf";
 import { effectiveSheet, readableScalePercent } from "@/lib/sheet";
 import { generateProjectSvg } from "@/lib/svg";
-import { drawResolumeTestCard, exportResolumeTestVideo, resolumeTestLayout, TEST_VIDEO_SECONDS } from "@/lib/testVideo";
+import { drawResolumeTestCard, exportResolumeTestVideo, planResolumeTestVideo, resolumeTestLayout, TEST_VIDEO_SECONDS } from "@/lib/testVideo";
 import { useEditedProject, useEditorStore } from "@/store/editorStore";
 import type { SheetSettings } from "@/types/project";
 
@@ -40,17 +40,19 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
   const [watermarkError, setWatermarkError] = useState(false);
   const [videoBusy, setVideoBusy] = useState(false);
   const [videoMessage, setVideoMessage] = useState("");
+  const [outputWidth, setOutputWidth] = useState(3840);
   const sheet = project.sheet;
   const fitted = effectiveSheet(project);
   const testLayout = resolumeTestLayout(edited);
+  const videoPlan = planResolumeTestVideo(edited, outputWidth);
 
   useEffect(() => {
     if (!open) return;
-    const layout = resolumeTestLayout(edited);
+    const layout = planResolumeTestVideo(edited, outputWidth);
     const canvas = previewRef.current;
     const ctx = canvas?.getContext("2d");
     if (!layout || !canvas || !ctx) return;
-    const scale = Math.min(1, 720 / layout.fileWidth);
+    const scale = Math.min(1, 720 / layout.fileWidth, 420 / layout.fileHeight);
     canvas.width = Math.max(2, Math.round(layout.fileWidth * scale));
     canvas.height = Math.max(2, Math.round(layout.fileHeight * scale));
     const full = document.createElement("canvas");
@@ -59,13 +61,13 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
     const started = performance.now();
     let frame = 0;
     const tick = (now: number) => {
-      drawResolumeTestCard(fullCtx, edited, ((now - started) / 1000) % TEST_VIDEO_SECONDS);
+      drawResolumeTestCard(fullCtx, edited, ((now - started) / 1000) % TEST_VIDEO_SECONDS, outputWidth);
       ctx.drawImage(full, 0, 0, canvas.width, canvas.height);
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [open, edited]);
+  }, [open, edited, outputWidth]);
 
   if (!open) return null;
 
@@ -106,8 +108,13 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
     setVideoBusy(true);
     setVideoMessage("Preparing the test card…");
     try {
-      await exportResolumeTestVideo(current, (frame, total) => setVideoMessage(`Encoding ${frame} / ${total}`));
-      setVideoMessage("Saved the MP4. In Resolume, set the composition to this resolution and play it at 1:1.");
+      const plan = planResolumeTestVideo(current, outputWidth);
+      await exportResolumeTestVideo(current, (frame, total) => setVideoMessage(`Encoding ${frame} / ${total}`), outputWidth);
+      setVideoMessage(
+        plan?.divided
+          ? `Saved the divided MP4 at ${plan.contentWidth} × ${plan.contentHeight}. In Resolume, set the composition to that size and play it at 1:1. The top slice is the left of the wall.`
+          : "Saved the MP4. In Resolume, set the composition to this resolution and play it at 1:1."
+      );
     } catch (error) {
       setVideoMessage(error instanceof Error ? error.message : "Could not export the video.");
     } finally {
@@ -288,14 +295,26 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
           <div className="text-sm font-medium text-slate-100">Resolume test video</div>
           <p className="mt-1 text-xs text-slate-400">
             {testLayout
-              ? `${edited.projectName || "This wall"} · ${testLayout.width} × ${testLayout.height} px · ${testLayout.cabinets.length} cabinet${testLayout.cabinets.length === 1 ? "" : "s"}. A ${TEST_VIDEO_SECONDS} second MP4 in the Resolume test-card layout. The sea wave travels from the top to the bottom first, then from the left to the right. Each cabinet keeps its number.`
+              ? `${edited.projectName || "This wall"} · wall ${testLayout.width} × ${testLayout.height} px · ${testLayout.cabinets.length} cabinet${testLayout.cabinets.length === 1 ? "" : "s"}.`
               : "Set the module pixel width and height first. The video uses that pixel size."}
             {selectedPlacedId ? " This export uses the wall you are editing." : ""}
-            {testLayout && (testLayout.fileWidth !== testLayout.width || testLayout.fileHeight !== testLayout.height)
-              ? ` The file is ${testLayout.fileWidth} × ${testLayout.fileHeight} because H.264 needs even dimensions.`
-              : ""}
           </p>
-          {testLayout ? <canvas ref={previewRef} className="mt-3 h-auto w-full rounded-lg bg-black" /> : null}
+          {testLayout && videoPlan ? (
+            <div className="mt-3">
+              <FieldGroup label="Processor output width (px)">
+                <NumberInput min={2} value={outputWidth} onValueChange={(value) => setOutputWidth(Math.max(2, Math.round(value)))} />
+              </FieldGroup>
+              <p className="mt-2 text-xs text-slate-400">
+                {videoPlan.divided
+                  ? `The long wall is cut on cabinet edges into ${videoPlan.slices.length} slices and stacked, so the video matches the divided mapping instead of the full strip. Top slice is the left of the wall. Slices ${videoPlan.slices.map((slice) => `${slice.width}×${slice.height}`).join(", ")}. Video ${videoPlan.contentWidth} × ${videoPlan.contentHeight}.`
+                  : `One test card for the whole wall, ${videoPlan.contentWidth} × ${videoPlan.contentHeight}. Lower the output width to divide a long screen the way the processor mapping does.`}
+                {videoPlan.fileWidth !== videoPlan.contentWidth || videoPlan.fileHeight !== videoPlan.contentHeight
+                  ? ` The file is ${videoPlan.fileWidth} × ${videoPlan.fileHeight} because H.264 needs even dimensions.`
+                  : ""}
+              </p>
+            </div>
+          ) : null}
+          {testLayout ? <canvas ref={previewRef} className="mt-3 h-auto max-h-80 w-full rounded-lg bg-black object-contain" /> : null}
           {videoMessage ? <p className="mt-2 text-xs text-sky-200">{videoMessage}</p> : null}
           <div className="mt-3 flex justify-end">
             <Button variant="secondary" disabled={!testLayout || videoBusy} onClick={() => void exportVideo()}>

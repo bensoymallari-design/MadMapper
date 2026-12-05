@@ -64,8 +64,8 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
   const [outputWidth, setOutputWidth] = useState(3840);
   const [outputShape, setOutputShape] = useState<VideoOutputShape>("wall");
   const [processorMode, setProcessorMode] = useState<ProcessorDivideMode>("cabinet");
-  const [arrange, setArrange] = useState<VideoFlowArrange>("chain");
-  const [loopJoin, setLoopJoin] = useState<VideoLoopJoin>("stack");
+  const [arrange, setArrange] = useState<VideoFlowArrange>("spatial");
+  const [loopJoin, setLoopJoin] = useState<VideoLoopJoin>("continue");
   const [flows, setFlows] = useState<VideoFlowLayer[]>([]);
   const [activeFlowId, setActiveFlowId] = useState<string | null>(null);
   const [rowsPerLoop, setRowsPerLoop] = useState(1);
@@ -248,7 +248,8 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
       return;
     }
     setFlows((current) => current.map((flow) => (flow.id === activeFlow.id ? { ...flow, cabinetIndexes: band } : flow)));
-    setArrange("chain");
+    setArrange("spatial");
+    setLoopJoin("continue");
     setOutputShape("processor");
     setProcessorMode("cabinet");
     setVideoMessage(
@@ -280,14 +281,17 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
     setFlows(next);
     setActiveFlowId(next[0]?.id ?? null);
     setProcessorMode("cabinet");
-    setArrange("chain");
+    // Keep each loop’s rows as rows, place the next loop beside it:
+    // 4 wall rows → 2 video rows tall, L1 | L2 wide (width & height both change).
+    setArrange("spatial");
+    setLoopJoin("continue");
     setOutputShape("processor");
     const loopCount = next.length;
-      setVideoMessage(
+    setVideoMessage(
       next.length
-                        ? `Built ${loopCount} route loop${loopCount === 1 ? "" : "s"} (${rows} cabinet row${
+        ? `Built ${loopCount} loop${loopCount === 1 ? "" : "s"} (${rows} wall row${
             rows === 1 ? "" : "s"
-          } per loop, serpentine). Video stacks them so ${rowCount} wall rows become ${loopCount} video row${loopCount === 1 ? "" : "s"}.`
+          } each). Video folds to ${rows} row${rows === 1 ? "" : "s"} tall with loops side by side (L1 | L2), so width and height both change.`
         : "No cabinets to divide into row loops yet."
     );
   }
@@ -314,7 +318,8 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
       if (active && rowsPerLoop > 1 && loopFinishedFirstRowOfBand(edited, active.cabinetIndexes, rowsPerLoop)) {
         const band = serpentineBandForCabinet(edited, active.cabinetIndexes[0], rowsPerLoop);
         if (band.length > active.cabinetIndexes.length) {
-          setArrange("chain");
+          setArrange("spatial");
+          setLoopJoin("continue");
           setOutputShape("processor");
           setProcessorMode("cabinet");
           setVideoMessage(
@@ -633,14 +638,14 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
                     <>
                       <FieldGroup label="Cabinets in each loop">
                         <SelectInput value={arrange} onChange={(event) => setArrange(event.target.value as VideoFlowArrange)}>
-                          <option value="chain">One row in click order</option>
-                          <option value="spatial">Keep wall positions</option>
+                          <option value="spatial">Keep 2 rows in the loop (fold layout)</option>
+                          <option value="chain">Flatten loop to one long row</option>
                         </SelectInput>
                       </FieldGroup>
                       <FieldGroup label="Join loops in video">
                         <SelectInput value={loopJoin} onChange={(event) => setLoopJoin(event.target.value as VideoLoopJoin)}>
-                          <option value="stack">4 rows → 2 video rows (L2 under L1)</option>
-                          <option value="continue">L2 continues after end of L1</option>
+                          <option value="continue">L1 | L2 side by side (2 rows tall, wider)</option>
+                          <option value="stack">L2 under L1 (taller stack)</option>
                         </SelectInput>
                       </FieldGroup>
                     </>

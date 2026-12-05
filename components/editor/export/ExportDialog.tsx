@@ -65,7 +65,7 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
   const [outputShape, setOutputShape] = useState<VideoOutputShape>("wall");
   const [processorMode, setProcessorMode] = useState<ProcessorDivideMode>("cabinet");
   const [arrange, setArrange] = useState<VideoFlowArrange>("chain");
-  const [loopJoin, setLoopJoin] = useState<VideoLoopJoin>("continue");
+  const [loopJoin, setLoopJoin] = useState<VideoLoopJoin>("stack");
   const [flows, setFlows] = useState<VideoFlowLayer[]>([]);
   const [activeFlowId, setActiveFlowId] = useState<string | null>(null);
   const [rowsPerLoop, setRowsPerLoop] = useState(1);
@@ -285,9 +285,9 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
     const loopCount = next.length;
       setVideoMessage(
       next.length
-        ? `Built ${loopCount} route loop${loopCount === 1 ? "" : "s"} from cabinet rows (${rows} row${
+                        ? `Built ${loopCount} route loop${loopCount === 1 ? "" : "s"} (${rows} cabinet row${
             rows === 1 ? "" : "s"
-          } per loop, serpentine within each loop → one processor row each). Video will stack those rows.`
+          } per loop, serpentine). Video stacks them so ${rowCount} wall rows become ${loopCount} video row${loopCount === 1 ? "" : "s"}.`
         : "No cabinets to divide into row loops yet."
     );
   }
@@ -639,8 +639,8 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
                       </FieldGroup>
                       <FieldGroup label="Join loops in video">
                         <SelectInput value={loopJoin} onChange={(event) => setLoopJoin(event.target.value as VideoLoopJoin)}>
+                          <option value="stack">4 rows → 2 video rows (L2 under L1)</option>
                           <option value="continue">L2 continues after end of L1</option>
-                          <option value="stack">Stack L2 under L1</option>
                         </SelectInput>
                       </FieldGroup>
                     </>

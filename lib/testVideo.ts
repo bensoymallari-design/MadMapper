@@ -50,7 +50,7 @@ export interface TestVideoOptions {
   arrange?: VideoFlowArrange;
   /** Defaults to wall so the MP4 matches the physical screen; processor stacks mapping layers. */
   outputShape?: VideoOutputShape;
-  /** How multiple route loops are joined in the processor video. Defaults to continue. */
+  /** How multiple route loops are joined in the processor video. Defaults to stack (4 rows → 2 video rows). */
   loopJoin?: VideoLoopJoin;
 }
 
@@ -254,7 +254,7 @@ export function planResolumeTestVideo(project: LedWallProject, options?: number 
   const opts = normalizeOptions(options);
   const flows = (opts.flows ?? []).filter((layer) => layer.cabinetIndexes.length > 0);
   const outputShape: VideoOutputShape = opts.outputShape ?? "wall";
-  const loopJoin: VideoLoopJoin = opts.loopJoin ?? (flows.length > 0 ? "continue" : "stack");
+  const loopJoin: VideoLoopJoin = opts.loopJoin ?? "stack";
 
   if (outputShape === "wall") {
     return {

@@ -173,11 +173,13 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
         setVideoMessage(
           `Saved the wall-screen MP4 at ${plan.contentWidth} × ${plan.contentHeight}. This matches the original panel layout. In Resolume, set the composition to that size and play it at 1:1.`
         );
-      } else if (plan?.divided) {
+      } else if (plan && plan.flows.length > 1) {
         setVideoMessage(
-          plan.loopJoin === "continue"
-            ? `Saved the processor MP4 at ${plan.contentWidth} × ${plan.contentHeight}. Loop 2 continues after the end of Loop 1 on the same strip.`
-            : `Saved the stacked processor MP4 at ${plan.contentWidth} × ${plan.contentHeight}. Loop 2 is under Loop 1. Map those slices back onto the original screen in the processor.`
+          `Saved one processor MP4 at ${plan.contentWidth} × ${plan.contentHeight}${
+            plan.loopJoin === "continue"
+              ? ". First band is full height; the next band connects to the end of the first — one continuous video."
+              : ". Loops are joined in one video (next band under the first)."
+          }`
         );
       } else {
         setVideoMessage("Saved the MP4. In Resolume, set the composition to this resolution and play it at 1:1.");
@@ -289,9 +291,9 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
     const loopCount = next.length;
     setVideoMessage(
       next.length
-        ? `Built ${loopCount} loop${loopCount === 1 ? "" : "s"} (${rows} wall row${
+        ? `Built ${loopCount} band${loopCount === 1 ? "" : "s"} (${rows} row${
             rows === 1 ? "" : "s"
-          } each). Video folds to ${rows} row${rows === 1 ? "" : "s"} tall with loops side by side (L1 | L2), so width and height both change.`
+          } each). One output video: first band at full height, next band attached to its end (width & height change together).`
         : "No cabinets to divide into row loops yet."
     );
   }
@@ -644,8 +646,8 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
                       </FieldGroup>
                       <FieldGroup label="Join loops in video">
                         <SelectInput value={loopJoin} onChange={(event) => setLoopJoin(event.target.value as VideoLoopJoin)}>
-                          <option value="continue">L1 | L2 side by side (2 rows tall, wider)</option>
-                          <option value="stack">L2 under L1 (taller stack)</option>
+                          <option value="continue">One video: next band after end of first</option>
+                          <option value="stack">One video: next band under first</option>
                         </SelectInput>
                       </FieldGroup>
                     </>

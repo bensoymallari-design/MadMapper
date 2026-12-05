@@ -22,6 +22,7 @@ import {
   type TestVideoOptions,
   type VideoFlowArrange,
   type VideoFlowLayer,
+  type VideoLoopJoin,
   type VideoOutputShape
 } from "@/lib/testVideo";
 import { useEditedProject, useEditorStore } from "@/store/editorStore";
@@ -63,7 +64,8 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
   const [outputWidth, setOutputWidth] = useState(3840);
   const [outputShape, setOutputShape] = useState<VideoOutputShape>("wall");
   const [processorMode, setProcessorMode] = useState<ProcessorDivideMode>("cabinet");
-  const [arrange, setArrange] = useState<VideoFlowArrange>("chain");
+  const [arrange, setArrange] = useState<VideoFlowArrange>("spatial");
+  const [loopJoin, setLoopJoin] = useState<VideoLoopJoin>("continue");
   const [flows, setFlows] = useState<VideoFlowLayer[]>([]);
   const [activeFlowId, setActiveFlowId] = useState<string | null>(null);
   const [rowsPerLoop, setRowsPerLoop] = useState(1);
@@ -74,10 +76,10 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
   const rowCount = cabinetRowCount(edited);
   const showCabinetFlows = outputShape === "wall" || processorMode === "cabinet";
   const videoOptions = useMemo<TestVideoOptions>(() => {
-    if (outputShape === "wall") return { outputShape: "wall", flows, arrange };
-    if (processorMode === "cabinet") return { outputShape: "processor", flows, arrange };
-    return { outputShape: "processor", maxSliceWidth: outputWidth };
-  }, [outputShape, processorMode, flows, arrange, outputWidth]);
+    if (outputShape === "wall") return { outputShape: "wall", flows, arrange, loopJoin };
+    if (processorMode === "cabinet") return { outputShape: "processor", flows, arrange, loopJoin };
+    return { outputShape: "processor", maxSliceWidth: outputWidth, loopJoin: "stack" };
+  }, [outputShape, processorMode, flows, arrange, loopJoin, outputWidth]);
   const videoPlan = planResolumeTestVideo(edited, videoOptions);
   const activeFlow = flows.find((flow) => flow.id === activeFlowId) ?? null;
   const activeLoopNumber = activeFlow ? flows.findIndex((flow) => flow.id === activeFlow.id) + 1 : 0;
@@ -154,10 +156,10 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
     const current = placed?.project ?? state.project;
     const options: TestVideoOptions =
       outputShape === "wall"
-        ? { outputShape: "wall", flows, arrange }
+        ? { outputShape: "wall", flows, arrange, loopJoin }
         : processorMode === "cabinet"
-          ? { outputShape: "processor", flows, arrange }
-          : { outputShape: "processor", maxSliceWidth: outputWidth };
+          ? { outputShape: "processor", flows, arrange, loopJoin }
+          : { outputShape: "processor", maxSliceWidth: outputWidth, loopJoin: "stack" };
     if (outputShape === "processor" && processorMode === "cabinet" && flows.every((flow) => flow.cabinetIndexes.length === 0)) {
       setVideoMessage("Start a layer and click cabinets on the map before exporting the processor canvas.");
       return;
@@ -173,7 +175,9 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
         );
       } else if (plan?.divided) {
         setVideoMessage(
-          `Saved the divided processor MP4 at ${plan.contentWidth} × ${plan.contentHeight}. Top slice is layer 1 / left of the wall. Map those slices back onto the original screen in the processor.`
+          plan.loopJoin === "continue"
+            ? `Saved the processor MP4 at ${plan.contentWidth} × ${plan.contentHeight}. Loop 2 continues after the end of Loop 1 on the same strip.`
+            : `Saved the stacked processor MP4 at ${plan.contentWidth} × ${plan.contentHeight}. Loop 2 is under Loop 1. Map those slices back onto the original screen in the processor.`
         );
       } else {
         setVideoMessage("Saved the MP4. In Resolume, set the composition to this resolution and play it at 1:1.");
@@ -244,7 +248,8 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
       return;
     }
     setFlows((current) => current.map((flow) => (flow.id === activeFlow.id ? { ...flow, cabinetIndexes: band } : flow)));
-    setArrange("chain");
+    setArrange("spatial");
+    setLoopJoin("continue");
     setOutputShape("processor");
     setProcessorMode("cabinet");
     setVideoMessage(
@@ -276,14 +281,17 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
     setFlows(next);
     setActiveFlowId(next[0]?.id ?? null);
     setProcessorMode("cabinet");
-    setArrange("chain");
+    // Keep each loop’s rows as rows, place the next loop beside it:
+    // 4 wall rows → 2 video rows tall, L1 | L2 wide (width & height both change).
+    setArrange("spatial");
+    setLoopJoin("continue");
     setOutputShape("processor");
     const loopCount = next.length;
-      setVideoMessage(
+    setVideoMessage(
       next.length
-        ? `Built ${loopCount} route loop${loopCount === 1 ? "" : "s"} from cabinet rows (${rows} row${
+        ? `Built ${loopCount} loop${loopCount === 1 ? "" : "s"} (${rows} wall row${
             rows === 1 ? "" : "s"
-          } per loop, serpentine within each loop → one processor row each). Video will stack those rows.`
+          } each). Video folds to ${rows} row${rows === 1 ? "" : "s"} tall with loops side by side (L1 | L2), so width and height both change.`
         : "No cabinets to divide into row loops yet."
     );
   }
@@ -310,7 +318,8 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
       if (active && rowsPerLoop > 1 && loopFinishedFirstRowOfBand(edited, active.cabinetIndexes, rowsPerLoop)) {
         const band = serpentineBandForCabinet(edited, active.cabinetIndexes[0], rowsPerLoop);
         if (band.length > active.cabinetIndexes.length) {
-          setArrange("chain");
+          setArrange("spatial");
+          setLoopJoin("continue");
           setOutputShape("processor");
           setProcessorMode("cabinet");
           setVideoMessage(
@@ -626,12 +635,20 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
                     </Button>
                   </div>
                   {outputShape === "processor" ? (
-                    <FieldGroup label="Cabinets in each loop">
-                      <SelectInput value={arrange} onChange={(event) => setArrange(event.target.value as VideoFlowArrange)}>
-                        <option value="chain">One row in click order</option>
-                        <option value="spatial">Keep wall positions</option>
-                      </SelectInput>
-                    </FieldGroup>
+                    <>
+                      <FieldGroup label="Cabinets in each loop">
+                        <SelectInput value={arrange} onChange={(event) => setArrange(event.target.value as VideoFlowArrange)}>
+                          <option value="spatial">Keep 2 rows in the loop (fold layout)</option>
+                          <option value="chain">Flatten loop to one long row</option>
+                        </SelectInput>
+                      </FieldGroup>
+                      <FieldGroup label="Join loops in video">
+                        <SelectInput value={loopJoin} onChange={(event) => setLoopJoin(event.target.value as VideoLoopJoin)}>
+                          <option value="continue">L1 | L2 side by side (2 rows tall, wider)</option>
+                          <option value="stack">L2 under L1 (taller stack)</option>
+                        </SelectInput>
+                      </FieldGroup>
+                    </>
                   ) : null}
                   <canvas
                     ref={pickerRef}

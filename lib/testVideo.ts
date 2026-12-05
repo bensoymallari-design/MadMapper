@@ -33,6 +33,12 @@ export type VideoFlowArrange = "spatial" | "chain";
 /** wall = original screen shape (panels as built). processor = divided/stacked canvas for the LED processor. */
 export type VideoOutputShape = "wall" | "processor";
 
+/**
+ * stack = Loop 2 under Loop 1 (classic divided mapping).
+ * continue = Loop 2 starts after the end of Loop 1 on the same strip.
+ */
+export type VideoLoopJoin = "stack" | "continue";
+
 export interface VideoFlowLayer {
   id: string;
   cabinetIndexes: number[];
@@ -44,6 +50,11 @@ export interface TestVideoOptions {
   arrange?: VideoFlowArrange;
   /** Defaults to wall so the MP4 matches the physical screen; processor stacks mapping layers. */
   outputShape?: VideoOutputShape;
+  /**
+   * continue = place Loop 2 beside Loop 1 (4 wall rows → 2 video rows tall, wider).
+   * stack = place Loop 2 under Loop 1 (taller).
+   */
+  loopJoin?: VideoLoopJoin;
 }
 
 export function resolumeTestLayout(project: LedWallProject): ResolumeTestLayout | null {
@@ -224,10 +235,11 @@ export interface TestVideoPlan {
   mode: "wall" | "auto" | "cabinet";
   outputShape: VideoOutputShape;
   flows: VideoFlowLayer[];
+  loopJoin: VideoLoopJoin;
 }
 
 function normalizeOptions(options?: number | TestVideoOptions): TestVideoOptions {
-  if (typeof options === "number") return { maxSliceWidth: options, outputShape: "processor" };
+  if (typeof options === "number") return { maxSliceWidth: options, outputShape: "processor", loopJoin: "stack" };
   return options ?? {};
 }
 
@@ -236,8 +248,8 @@ function normalizeOptions(options?: number | TestVideoOptions): TestVideoOptions
  *
  * - wall (default): one card at the original screen pixel size so the wall
  *   panels look like the built layout (PROTEC signal-patch / screen view).
- * - processor: divide on cabinet edges or cabinet-flow layers and stack those
- *   slices into a compact canvas for the LED processor mapping.
+ * - processor: divide into route-loop slices; join with stack (L2 under L1) or
+ *   continue (L2 after the end of L1 on the same strip).
  */
 export function planResolumeTestVideo(project: LedWallProject, options?: number | TestVideoOptions): TestVideoPlan | null {
   const layout = resolumeTestLayout(project);
@@ -245,6 +257,7 @@ export function planResolumeTestVideo(project: LedWallProject, options?: number 
   const opts = normalizeOptions(options);
   const flows = (opts.flows ?? []).filter((layer) => layer.cabinetIndexes.length > 0);
   const outputShape: VideoOutputShape = opts.outputShape ?? "wall";
+  const loopJoin: VideoLoopJoin = opts.loopJoin ?? (flows.length > 0 ? "continue" : "stack");
 
   if (outputShape === "wall") {
     return {
@@ -256,7 +269,8 @@ export function planResolumeTestVideo(project: LedWallProject, options?: number 
       divided: false,
       mode: "wall",
       outputShape,
-      flows
+      flows,
+      loopJoin: "stack"
     };
   }
 
@@ -265,8 +279,12 @@ export function planResolumeTestVideo(project: LedWallProject, options?: number 
       ? flows.map((layer) => sliceFromFlow(layout, layer.cabinetIndexes, opts.arrange ?? "spatial"))
       : autoSlices(layout, opts.maxSliceWidth ?? Number.POSITIVE_INFINITY);
   if (slices.length === 0) return null;
-  const contentWidth = Math.max(...slices.map((slice) => slice.width));
-  const contentHeight = slices.reduce((sum, slice) => sum + slice.height, 0);
+
+  const join = flows.length > 0 ? loopJoin : "stack";
+  const contentWidth =
+    join === "continue" ? slices.reduce((sum, slice) => sum + slice.width, 0) : Math.max(...slices.map((slice) => slice.width));
+  const contentHeight =
+    join === "continue" ? Math.max(...slices.map((slice) => slice.height)) : slices.reduce((sum, slice) => sum + slice.height, 0);
   return {
     slices,
     contentWidth,
@@ -276,7 +294,8 @@ export function planResolumeTestVideo(project: LedWallProject, options?: number 
     divided: slices.length > 1,
     mode: flows.length > 0 ? "cabinet" : "auto",
     outputShape,
-    flows
+    flows,
+    loopJoin: join
   };
 }
 
@@ -385,15 +404,17 @@ export function drawResolumeTestCard(
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = "#000000";
   ctx.fillRect(0, 0, plan.fileWidth, plan.fileHeight);
+  let x = 0;
   let y = 0;
   plan.slices.forEach((slice, index) => {
     ctx.save();
-    ctx.translate(0, y);
+    ctx.translate(x, y);
     paintCard(ctx, project, slice, timeSeconds);
     if (plan.outputShape === "wall" && plan.flows.length > 0) paintFlowOverlays(ctx, slice, plan.flows);
     if (plan.divided) paintSliceBadge(ctx, index, plan.slices.length, slice);
     ctx.restore();
-    y += slice.height;
+    if (plan.loopJoin === "continue") x += slice.width;
+    else y += slice.height;
   });
 }
 

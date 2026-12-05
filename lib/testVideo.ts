@@ -67,54 +67,164 @@ export function resolumeTestLayout(project: LedWallProject): ResolumeTestLayout 
   };
 }
 
-export function drawResolumeTestCard(ctx: CanvasRenderingContext2D, project: LedWallProject, timeSeconds: number) {
+export interface TestVideoPlan {
+  slices: ResolumeTestLayout[];
+  contentWidth: number;
+  contentHeight: number;
+  fileWidth: number;
+  fileHeight: number;
+  divided: boolean;
+}
+
+/**
+ * Cut a long wall into processor outputs on cabinet edges and stack those
+ * slices. The top slice is the left of the wall. A limit at least as wide
+ * as the wall keeps the original single test card.
+ */
+export function planResolumeTestVideo(project: LedWallProject, maxSliceWidth = Number.POSITIVE_INFINITY): TestVideoPlan | null {
   const layout = resolumeTestLayout(project);
-  if (!layout) return;
-  if (ctx.canvas.width !== layout.fileWidth || ctx.canvas.height !== layout.fileHeight) {
-    ctx.canvas.width = layout.fileWidth;
-    ctx.canvas.height = layout.fileHeight;
+  if (!layout) return null;
+  const limit = Math.max(2, Math.round(maxSliceWidth) || layout.width);
+  const ranges = sliceRanges(layout, limit);
+  const slices = ranges.map((range) => sliceLayout(layout, range.x, range.width));
+  const contentWidth = Math.max(...slices.map((slice) => slice.width));
+  const contentHeight = slices.reduce((sum, slice) => sum + slice.height, 0);
+  return {
+    slices,
+    contentWidth,
+    contentHeight,
+    fileWidth: contentWidth + (contentWidth % 2),
+    fileHeight: contentHeight + (contentHeight % 2),
+    divided: slices.length > 1
+  };
+}
+
+function sliceRanges(layout: ResolumeTestLayout, maxWidth: number) {
+  const columns = columnSpans(layout);
+  const ranges: Array<{ x: number; width: number }> = [];
+  let start = columns[0]?.x ?? 0;
+  let end = start;
+  columns.forEach((column) => {
+    if (end > start && column.right - start > maxWidth) {
+      ranges.push({ x: start, width: end - start });
+      start = column.x;
+      end = start;
+    }
+    end = Math.max(end, column.right);
+  });
+  if (end > start) ranges.push({ x: start, width: end - start });
+  if (ranges.length === 0) ranges.push({ x: 0, width: layout.width });
+  return ranges;
+}
+
+function columnSpans(layout: ResolumeTestLayout) {
+  if (layout.cabinets.length === 0) {
+    const step = Math.max(1, layout.modulePixelWidth);
+    const spans: Array<{ x: number; right: number }> = [];
+    for (let x = 0; x < layout.width; x += step) spans.push({ x, right: Math.min(layout.width, x + step) });
+    return spans;
+  }
+  const byX = new Map<number, number>();
+  layout.cabinets.forEach((cabinet) => {
+    byX.set(cabinet.x, Math.max(byX.get(cabinet.x) ?? 0, cabinet.x + cabinet.width));
+  });
+  return [...byX.entries()].sort((left, right) => left[0] - right[0]).map(([x, right]) => ({ x, right }));
+}
+
+function sliceLayout(layout: ResolumeTestLayout, sourceX: number, width: number): ResolumeTestLayout {
+  const right = sourceX + width;
+  return {
+    ...layout,
+    width,
+    height: layout.height,
+    fileWidth: width,
+    fileHeight: layout.height,
+    cabinets: layout.cabinets
+      .filter((cabinet) => cabinet.x >= sourceX && cabinet.x < right)
+      .map((cabinet) => ({ ...cabinet, x: cabinet.x - sourceX }))
+  };
+}
+
+export function drawResolumeTestCard(
+  ctx: CanvasRenderingContext2D,
+  project: LedWallProject,
+  timeSeconds: number,
+  maxSliceWidth = Number.POSITIVE_INFINITY
+) {
+  const plan = planResolumeTestVideo(project, maxSliceWidth);
+  if (!plan) return;
+  if (ctx.canvas.width !== plan.fileWidth || ctx.canvas.height !== plan.fileHeight) {
+    ctx.canvas.width = plan.fileWidth;
+    ctx.canvas.height = plan.fileHeight;
   }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = "#000000";
-  ctx.fillRect(0, 0, layout.fileWidth, layout.fileHeight);
-  paintCard(ctx, project, layout, timeSeconds);
+  ctx.fillRect(0, 0, plan.fileWidth, plan.fileHeight);
+  let y = 0;
+  plan.slices.forEach((slice, index) => {
+    ctx.save();
+    ctx.translate(0, y);
+    paintCard(ctx, project, slice, timeSeconds);
+    if (plan.divided) paintSliceBadge(ctx, index, plan.slices.length, slice);
+    ctx.restore();
+    y += slice.height;
+  });
+}
+
+function paintSliceBadge(ctx: CanvasRenderingContext2D, index: number, count: number, slice: ResolumeTestLayout) {
+  const label = `${index + 1}/${count}  ${slice.width}×${slice.height}`;
+  const size = clamp(Math.round(Math.min(slice.width, slice.height) * 0.045), 14, 42);
+  ctx.font = `700 ${size}px Arial, Helvetica, sans-serif`;
+  const textWidth = ctx.measureText(label).width;
+  const pad = size * 0.4;
+  ctx.fillStyle = "rgba(0,0,0,0.78)";
+  ctx.fillRect(pad, pad, textWidth + pad * 2, size + pad);
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, pad * 2, pad + (size + pad) / 2);
 }
 
 export async function exportResolumeTestVideo(
   project: LedWallProject,
-  onProgress?: (frame: number, total: number) => void
+  onProgress?: (frame: number, total: number) => void,
+  maxSliceWidth = Number.POSITIVE_INFINITY
 ) {
-  const layout = resolumeTestLayout(project);
-  if (!layout) throw new Error("Set the module pixel width and height before exporting a test video.");
-  if (layout.fileWidth > 16384 || layout.fileHeight > 16384) {
-    throw new Error("This wall is larger than 16384 pixels. Lower the module pixel size and try again.");
+  const plan = planResolumeTestVideo(project, maxSliceWidth);
+  if (!plan) throw new Error("Set the module pixel width and height before exporting a test video.");
+  if (plan.fileWidth > 16384 || plan.fileHeight > 16384) {
+    throw new Error(
+      plan.divided
+        ? "The stacked video is larger than 16384 pixels. Raise the output width so fewer slices are stacked."
+        : "This wall is larger than 16384 pixels. Lower the module pixel size, or set a smaller processor output width."
+    );
   }
 
   const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, Quality, getFirstEncodableVideoCodec } = await import("mediabunny");
   const format = new Mp4OutputFormat({ fastStart: "in-memory" });
   const codec = await getFirstEncodableVideoCodec(
     format.getSupportedVideoCodecs().filter((item) => item === "avc"),
-    { width: layout.fileWidth, height: layout.fileHeight, frameRate: TEST_VIDEO_FPS }
+    { width: plan.fileWidth, height: plan.fileHeight, frameRate: TEST_VIDEO_FPS }
   );
   if (!codec) throw new Error("This browser cannot encode an H.264 MP4. Open the page in Chrome and try again.");
 
   const canvas = document.createElement("canvas");
-  canvas.width = layout.fileWidth;
-  canvas.height = layout.fileHeight;
+  canvas.width = plan.fileWidth;
+  canvas.height = plan.fileHeight;
   const ctx = canvas.getContext("2d", { alpha: false });
   if (!ctx) throw new Error("Could not prepare the test card.");
 
   const output = new Output({ format, target: new BufferTarget() });
   const source = new CanvasSource(canvas, {
     codec,
-    quality: new Quality({ bitrate: Math.round(clamp(layout.fileWidth * layout.fileHeight * 3, 1_500_000, 20_000_000)) })
+    quality: new Quality({ bitrate: Math.round(clamp(plan.fileWidth * plan.fileHeight * 3, 1_500_000, 20_000_000)) })
   });
   output.addVideoTrack(source, { frameRate: TEST_VIDEO_FPS });
   await output.start();
 
   const total = TEST_VIDEO_FPS * TEST_VIDEO_SECONDS;
   for (let frame = 0; frame < total; frame += 1) {
-    drawResolumeTestCard(ctx, project, frame / TEST_VIDEO_FPS);
+    drawResolumeTestCard(ctx, project, frame / TEST_VIDEO_FPS, maxSliceWidth);
     await source.add(frame / TEST_VIDEO_FPS, 1 / TEST_VIDEO_FPS, { keyFrame: frame % TEST_VIDEO_FPS === 0 });
     if (onProgress && (frame % 10 === 0 || frame === total - 1)) onProgress(frame + 1, total);
   }
@@ -126,7 +236,9 @@ export async function exportResolumeTestVideo(
   const url = URL.createObjectURL(new Blob([buffer], { type: "video/mp4" }));
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = `${project.projectName.replace(/\s+/g, "-").toLowerCase() || "led-wall"}-resolume-test.mp4`;
+  const base = project.projectName.replace(/\s+/g, "-").toLowerCase() || "led-wall";
+  const divided = plan.divided ? `-divided-${plan.contentWidth}x${plan.contentHeight}` : "";
+  anchor.download = `${base}-resolume-test${divided}.mp4`;
   anchor.click();
   URL.revokeObjectURL(url);
 }

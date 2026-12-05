@@ -274,17 +274,31 @@ export function planResolumeTestVideo(project: LedWallProject, options?: number 
     };
   }
 
-  const slices =
-    flows.length > 0
-      ? flows.map((layer) => sliceFromFlow(layout, layer.cabinetIndexes, opts.arrange ?? "spatial"))
-      : autoSlices(layout, opts.maxSliceWidth ?? Number.POSITIVE_INFINITY);
-  if (slices.length === 0) return null;
+  if (flows.length > 0) {
+    const parts = flows.map((layer) => sliceFromFlow(layout, layer.cabinetIndexes, opts.arrange ?? "spatial"));
+    if (parts.length === 0) return null;
+    // One output video: attach the next loop to the end of the first (or under it),
+    // then paint a single test card across the combined canvas.
+    const join = loopJoin;
+    const merged = joinFlowSlices(parts, join);
+    return {
+      slices: [merged],
+      contentWidth: merged.width,
+      contentHeight: merged.height,
+      fileWidth: merged.width + (merged.width % 2),
+      fileHeight: merged.height + (merged.height % 2),
+      divided: false,
+      mode: "cabinet",
+      outputShape,
+      flows,
+      loopJoin: join
+    };
+  }
 
-  const join = flows.length > 0 ? loopJoin : "stack";
-  const contentWidth =
-    join === "continue" ? slices.reduce((sum, slice) => sum + slice.width, 0) : Math.max(...slices.map((slice) => slice.width));
-  const contentHeight =
-    join === "continue" ? Math.max(...slices.map((slice) => slice.height)) : slices.reduce((sum, slice) => sum + slice.height, 0);
+  const slices = autoSlices(layout, opts.maxSliceWidth ?? Number.POSITIVE_INFINITY);
+  if (slices.length === 0) return null;
+  const contentWidth = Math.max(...slices.map((slice) => slice.width));
+  const contentHeight = slices.reduce((sum, slice) => sum + slice.height, 0);
   return {
     slices,
     contentWidth,
@@ -292,10 +306,43 @@ export function planResolumeTestVideo(project: LedWallProject, options?: number 
     fileWidth: contentWidth + (contentWidth % 2),
     fileHeight: contentHeight + (contentHeight % 2),
     divided: slices.length > 1,
-    mode: flows.length > 0 ? "cabinet" : "auto",
+    mode: "auto",
     outputShape,
     flows,
-    loopJoin: join
+    loopJoin: "stack"
+  };
+}
+
+/** Place loop slices into one layout so the MP4 is a single continuous video. */
+function joinFlowSlices(parts: ResolumeTestLayout[], join: VideoLoopJoin): ResolumeTestLayout {
+  if (parts.length === 1) return parts[0];
+  let offsetX = 0;
+  let offsetY = 0;
+  let width = 0;
+  let height = 0;
+  const cabinets: TestCabinet[] = [];
+  parts.forEach((part) => {
+    part.cabinets.forEach((cabinet) => {
+      cabinets.push({ ...cabinet, x: cabinet.x + offsetX, y: cabinet.y + offsetY });
+    });
+    if (join === "continue") {
+      width = offsetX + part.width;
+      height = Math.max(height, part.height);
+      offsetX += part.width;
+    } else {
+      width = Math.max(width, part.width);
+      height = offsetY + part.height;
+      offsetY += part.height;
+    }
+  });
+  const base = parts[0];
+  return {
+    ...base,
+    width: Math.max(2, width),
+    height: Math.max(2, height),
+    fileWidth: Math.max(2, width),
+    fileHeight: Math.max(2, height),
+    cabinets
   };
 }
 
@@ -410,11 +457,11 @@ export function drawResolumeTestCard(
     ctx.save();
     ctx.translate(x, y);
     paintCard(ctx, project, slice, timeSeconds);
-    if (plan.outputShape === "wall" && plan.flows.length > 0) paintFlowOverlays(ctx, slice, plan.flows);
+    if (plan.flows.length > 0) paintFlowOverlays(ctx, slice, plan.flows);
     if (plan.divided) paintSliceBadge(ctx, index, plan.slices.length, slice);
     ctx.restore();
-    if (plan.loopJoin === "continue") x += slice.width;
-    else y += slice.height;
+    if (plan.loopJoin === "continue" && plan.slices.length > 1) x += slice.width;
+    else if (plan.slices.length > 1) y += slice.height;
   });
 }
 

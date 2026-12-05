@@ -17,7 +17,8 @@ import {
   TEST_VIDEO_SECONDS,
   type TestVideoOptions,
   type VideoFlowArrange,
-  type VideoFlowLayer
+  type VideoFlowLayer,
+  type VideoOutputShape
 } from "@/lib/testVideo";
 import { useEditedProject, useEditorStore } from "@/store/editorStore";
 import type { SheetSettings } from "@/types/project";
@@ -42,7 +43,7 @@ const initialLayers = {
   detailPages: false
 };
 
-type VideoMode = "auto" | "cabinet";
+type ProcessorDivideMode = "auto" | "cabinet";
 
 export function ExportDialog({ open, onClose }: ExportDialogProps) {
   const { project, updateSheet, updateModuleSettings, selectedPlacedId } = useEditorStore();
@@ -56,7 +57,8 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
   const [videoBusy, setVideoBusy] = useState(false);
   const [videoMessage, setVideoMessage] = useState("");
   const [outputWidth, setOutputWidth] = useState(3840);
-  const [videoMode, setVideoMode] = useState<VideoMode>("auto");
+  const [outputShape, setOutputShape] = useState<VideoOutputShape>("wall");
+  const [processorMode, setProcessorMode] = useState<ProcessorDivideMode>("cabinet");
   const [arrange, setArrange] = useState<VideoFlowArrange>("spatial");
   const [flows, setFlows] = useState<VideoFlowLayer[]>([]);
   const [activeFlowId, setActiveFlowId] = useState<string | null>(null);
@@ -64,13 +66,12 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
   const fitted = effectiveSheet(project);
   const testLayout = resolumeTestLayout(edited);
   const aspectMismatch = modulePixelAspectMismatch(edited);
-  const videoOptions = useMemo<TestVideoOptions>(
-    () =>
-      videoMode === "cabinet"
-        ? { flows, arrange }
-        : { maxSliceWidth: outputWidth },
-    [videoMode, flows, arrange, outputWidth]
-  );
+  const showCabinetFlows = outputShape === "wall" || processorMode === "cabinet";
+  const videoOptions = useMemo<TestVideoOptions>(() => {
+    if (outputShape === "wall") return { outputShape: "wall", flows, arrange };
+    if (processorMode === "cabinet") return { outputShape: "processor", flows, arrange };
+    return { outputShape: "processor", maxSliceWidth: outputWidth };
+  }, [outputShape, processorMode, flows, arrange, outputWidth]);
   const videoPlan = planResolumeTestVideo(edited, videoOptions);
   const activeFlow = flows.find((flow) => flow.id === activeFlowId) ?? null;
 
@@ -98,7 +99,7 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
   }, [open, edited, videoOptions]);
 
   useEffect(() => {
-    if (!open || videoMode !== "cabinet" || !testLayout) return;
+    if (!open || !showCabinetFlows || !testLayout) return;
     const canvas = pickerRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
@@ -106,7 +107,7 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
     canvas.width = Math.max(2, Math.round(testLayout.width * scale));
     canvas.height = Math.max(2, Math.round(testLayout.height * scale));
     paintCabinetPicker(ctx, testLayout, flows, activeFlowId, scale);
-  }, [open, videoMode, testLayout, flows, activeFlowId]);
+  }, [open, showCabinetFlows, testLayout, flows, activeFlowId]);
 
   if (!open) return null;
 
@@ -145,9 +146,13 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
     const placed = state.selectedPlacedId ? state.project.placedProjects.find((item) => item.id === state.selectedPlacedId) : null;
     const current = placed?.project ?? state.project;
     const options: TestVideoOptions =
-      videoMode === "cabinet" ? { flows, arrange } : { maxSliceWidth: outputWidth };
-    if (videoMode === "cabinet" && flows.every((flow) => flow.cabinetIndexes.length === 0)) {
-      setVideoMessage("Start a layer and click cabinets on the map before exporting.");
+      outputShape === "wall"
+        ? { outputShape: "wall", flows, arrange }
+        : processorMode === "cabinet"
+          ? { outputShape: "processor", flows, arrange }
+          : { outputShape: "processor", maxSliceWidth: outputWidth };
+    if (outputShape === "processor" && processorMode === "cabinet" && flows.every((flow) => flow.cabinetIndexes.length === 0)) {
+      setVideoMessage("Start a layer and click cabinets on the map before exporting the processor canvas.");
       return;
     }
     setVideoBusy(true);
@@ -155,11 +160,17 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
     try {
       const plan = planResolumeTestVideo(current, options);
       await exportResolumeTestVideo(current, (frame, total) => setVideoMessage(`Encoding ${frame} / ${total}`), options);
-      setVideoMessage(
-        plan?.divided
-          ? `Saved the divided MP4 at ${plan.contentWidth} × ${plan.contentHeight}. In Resolume, set the composition to that size and play it at 1:1. The top slice is layer 1.`
-          : "Saved the MP4. In Resolume, set the composition to this resolution and play it at 1:1."
-      );
+      if (plan?.outputShape === "wall") {
+        setVideoMessage(
+          `Saved the wall-screen MP4 at ${plan.contentWidth} × ${plan.contentHeight}. This matches the original panel layout. In Resolume, set the composition to that size and play it at 1:1.`
+        );
+      } else if (plan?.divided) {
+        setVideoMessage(
+          `Saved the divided processor MP4 at ${plan.contentWidth} × ${plan.contentHeight}. Top slice is layer 1 / left of the wall. Map those slices back onto the original screen in the processor.`
+        );
+      } else {
+        setVideoMessage("Saved the MP4. In Resolume, set the composition to this resolution and play it at 1:1.");
+      }
     } catch (error) {
       setVideoMessage(error instanceof Error ? error.message : "Could not export the video.");
     } finally {
@@ -190,7 +201,7 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
   }
 
   function startFlowLayer() {
-    setVideoMode("cabinet");
+    setProcessorMode("cabinet");
     const empty = flows.find((flow) => flow.cabinetIndexes.length === 0);
     if (empty) {
       setActiveFlowId(empty.id);
@@ -216,10 +227,10 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
     const next = flowsFromReceivingRoutes(edited);
     setFlows(next);
     setActiveFlowId(next[next.length - 1]?.id ?? null);
-    setVideoMode("cabinet");
+    setProcessorMode("cabinet");
     setVideoMessage(
       next.length
-        ? `Loaded ${next.length} layer${next.length === 1 ? "" : "s"} from receiver-card routes.`
+        ? `Loaded ${next.length} mapping flow${next.length === 1 ? "" : "s"} from receiver-card routes.`
         : "No receiver-card routes to load. Build routes on the canvas first, or click cabinets here."
     );
   }
@@ -436,36 +447,53 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
 
           {testLayout ? (
             <div className="mt-3 space-y-3">
-              <FieldGroup label="Video mapping">
-                <SelectInput
-                  value={videoMode}
-                  onChange={(event) => {
-                    const mode = event.target.value as VideoMode;
-                    setVideoMode(mode);
-                    if (mode === "cabinet" && flows.length === 0) startFlowLayer();
-                  }}
-                >
-                  <option value="auto">Auto by processor width</option>
-                  <option value="cabinet">Cabinet flow layers</option>
+              <FieldGroup label="Output video shape">
+                <SelectInput value={outputShape} onChange={(event) => setOutputShape(event.target.value as VideoOutputShape)}>
+                  <option value="wall">Original wall screen</option>
+                  <option value="processor">Divided processor canvas</option>
                 </SelectInput>
               </FieldGroup>
+              <p className="text-xs text-slate-400">
+                {outputShape === "wall"
+                  ? `Like the PROTEC screen view: the MP4 stays the original wall ${testLayout.width} × ${testLayout.height} so the panels look like the built screen. Mapping flows are drawn on top and do not reshape the video.`
+                  : "Like the PROTEC configuration view: divide the wall into processor-sized bands and stack them so the composition fits a perfect processor resolution. Map those bands back onto the original screen in the processor."}
+              </p>
 
-              {videoMode === "auto" ? (
+              {outputShape === "processor" ? (
+                <FieldGroup label="How to divide">
+                  <SelectInput
+                    value={processorMode}
+                    onChange={(event) => {
+                      const mode = event.target.value as ProcessorDivideMode;
+                      setProcessorMode(mode);
+                      if (mode === "cabinet" && flows.length === 0) startFlowLayer();
+                    }}
+                  >
+                    <option value="cabinet">Cabinet flow layers</option>
+                    <option value="auto">Auto by processor width</option>
+                  </SelectInput>
+                </FieldGroup>
+              ) : null}
+
+              {outputShape === "processor" && processorMode === "auto" ? (
                 <>
                   <FieldGroup label="Processor output width (px)">
                     <NumberInput min={2} value={outputWidth} onValueChange={(value) => setOutputWidth(Math.max(2, Math.round(value)))} />
                   </FieldGroup>
                   <p className="text-xs text-slate-400">
                     {videoPlan?.divided
-                      ? `The long wall is cut on cabinet edges into ${videoPlan.slices.length} slices and stacked. Top slice is the left of the wall. Slices ${videoPlan.slices.map((slice) => `${slice.width}×${slice.height}`).join(", ")}. Video ${videoPlan.contentWidth} × ${videoPlan.contentHeight}.`
-                      : `One test card for the whole wall, ${videoPlan?.contentWidth ?? testLayout.width} × ${videoPlan?.contentHeight ?? testLayout.height}. Lower the output width to divide a long screen the way the processor mapping does.`}
+                      ? `Cut on cabinet edges into ${videoPlan.slices.length} slices and stacked. Top slice is the left of the wall. Slices ${videoPlan.slices.map((slice) => `${slice.width}×${slice.height}`).join(", ")}. Video ${videoPlan.contentWidth} × ${videoPlan.contentHeight}.`
+                      : `One card for the whole wall, ${videoPlan?.contentWidth ?? testLayout.width} × ${videoPlan?.contentHeight ?? testLayout.height}. Lower the output width to divide a long screen.`}
                   </p>
                 </>
-              ) : (
+              ) : null}
+
+              {showCabinetFlows ? (
                 <>
                   <div className="rounded-lg border border-sky-500/30 bg-sky-950/20 p-3 text-xs text-sky-100">
-                    Start a layer, then click cabinets in data order. Use Next layer to continue the flow on the next stacked band of the
-                    video. You can also load layers from the receiver-card routes already drawn on the canvas.
+                    {outputShape === "wall"
+                      ? "Click cabinets to mark mapping flows on the original screen video (like MP/BP paths). The video size stays the wall. Switch to Divided processor canvas if you need those flows stacked into a processor composition."
+                      : "Start a layer, then click cabinets in data order. Use Next layer to continue the flow onto the next stacked band of the processor canvas. You can also load layers from receiver-card routes."}
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <Button type="button" size="sm" variant={activeFlowId ? "secondary" : "primary"} onClick={startFlowLayer}>
@@ -481,12 +509,14 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
                       Clear flows
                     </Button>
                   </div>
-                  <FieldGroup label="Cabinet arrange in each layer">
-                    <SelectInput value={arrange} onChange={(event) => setArrange(event.target.value as VideoFlowArrange)}>
-                      <option value="spatial">Keep wall positions</option>
-                      <option value="chain">Chain in click order</option>
-                    </SelectInput>
-                  </FieldGroup>
+                  {outputShape === "processor" ? (
+                    <FieldGroup label="Cabinet arrange in each layer">
+                      <SelectInput value={arrange} onChange={(event) => setArrange(event.target.value as VideoFlowArrange)}>
+                        <option value="spatial">Keep wall positions</option>
+                        <option value="chain">Chain in click order</option>
+                      </SelectInput>
+                    </FieldGroup>
+                  ) : null}
                   <canvas
                     ref={pickerRef}
                     className="h-auto max-h-72 w-full cursor-crosshair rounded-lg border border-slate-700 bg-slate-900 object-contain"
@@ -494,7 +524,7 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
                   />
                   <div className="space-y-1.5">
                     {flows.length === 0 ? (
-                      <p className="text-xs text-slate-500">No layers yet. Start a layer, then click CAB 1, CAB 2, …</p>
+                      <p className="text-xs text-slate-500">No flows yet. Start a layer, then click CAB 1, CAB 2, …</p>
                     ) : (
                       flows.map((flow, index) => {
                         const color = FLOW_COLORS[index % FLOW_COLORS.length];
@@ -525,7 +555,7 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
                   </div>
                   <p className="text-xs text-slate-400">
                     {activeFlow
-                      ? `Active layer has ${activeFlow.cabinetIndexes.length} cabinet${activeFlow.cabinetIndexes.length === 1 ? "" : "s"}. Click another cabinet to extend this flow, or Next layer to stack another band.`
+                      ? `Active layer has ${activeFlow.cabinetIndexes.length} cabinet${activeFlow.cabinetIndexes.length === 1 ? "" : "s"}. Click another cabinet to extend this flow${outputShape === "processor" ? ", or Next layer to stack another band" : ""}.`
                       : "Start a layer to begin the mapping flow."}
                     {videoPlan
                       ? ` Video ${videoPlan.contentWidth} × ${videoPlan.contentHeight}${
@@ -538,7 +568,7 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
                       : ""}
                   </p>
                 </>
-              )}
+              ) : null}
               {videoPlan && (videoPlan.fileWidth !== videoPlan.contentWidth || videoPlan.fileHeight !== videoPlan.contentHeight) ? (
                 <p className="text-xs text-slate-500">
                   The file is {videoPlan.fileWidth} × {videoPlan.fileHeight} because H.264 needs even dimensions.

@@ -67,12 +67,15 @@ export function resolumeTestLayout(project: LedWallProject): ResolumeTestLayout 
   const scaleY = moduleSettings.pixelHeight / moduleSettings.height;
   const width = metrics.wallPixelWidth;
   const height = metrics.wallPixelHeight;
+  const stepX = Math.max(1, Math.round(moduleSettings.pixelWidth));
+  const stepY = Math.max(1, Math.round(moduleSettings.pixelHeight));
+  const snapPixel = (pixels: number, step: number, limit: number) => clamp(Math.round(pixels / step) * step, 0, limit);
   const cabinets = calculateCabinetLayout(project.wall, moduleSettings, project.cabinet)
     .map((cabinet) => {
-      const x = clamp(Math.round(cabinet.x * scaleX), 0, width);
-      const y = clamp(Math.round(cabinet.y * scaleY), 0, height);
-      const right = clamp(Math.round((cabinet.x + cabinet.width) * scaleX), 0, width);
-      const bottom = clamp(Math.round((cabinet.y + cabinet.height) * scaleY), 0, height);
+      const x = snapPixel(cabinet.x * scaleX, stepX, width);
+      const y = snapPixel(cabinet.y * scaleY, stepY, height);
+      const right = snapPixel((cabinet.x + cabinet.width) * scaleX, stepX, width);
+      const bottom = snapPixel((cabinet.y + cabinet.height) * scaleY, stepY, height);
       return {
         index: cabinet.index,
         id: cabinet.id,
@@ -715,15 +718,19 @@ function strokeModuleGrid(ctx: CanvasRenderingContext2D, layout: ResolumeTestLay
   ctx.strokeStyle = "rgba(255,255,255,0.72)";
   ctx.lineWidth = 1;
   regions.forEach((region) => {
-    for (let x = region.x + stepX; x <= region.x + region.width - 1; x += stepX) {
-      const line = Math.round(x) + 0.5;
-      ctx.moveTo(line, region.y);
-      ctx.lineTo(line, region.y + region.height);
+    const left = Math.round(region.x);
+    const top = Math.round(region.y);
+    const right = left + Math.round(region.width);
+    const bottom = top + Math.round(region.height);
+    // A 1px stroke at n+0.5 fills the pixel below the module edge. Sit on the
+    // last pixel of the module (n-0.5) so the line meets the module size.
+    for (let x = Math.ceil((left + 1) / stepX) * stepX; x < right; x += stepX) {
+      ctx.moveTo(x - 0.5, top);
+      ctx.lineTo(x - 0.5, bottom);
     }
-    for (let y = region.y + stepY; y <= region.y + region.height - 1; y += stepY) {
-      const line = Math.round(y) + 0.5;
-      ctx.moveTo(region.x, line);
-      ctx.lineTo(region.x + region.width, line);
+    for (let y = Math.ceil((top + 1) / stepY) * stepY; y < bottom; y += stepY) {
+      ctx.moveTo(left, y - 0.5);
+      ctx.lineTo(right, y - 0.5);
     }
   });
   ctx.stroke();

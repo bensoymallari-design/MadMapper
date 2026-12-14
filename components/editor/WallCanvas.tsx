@@ -499,18 +499,8 @@ export function WallCanvas() {
       }
       const placed = hitTestPlaced(world);
       if (placed && activeTool === "select") {
-        if (placedMoveArmed.current === placed.id) {
-          selectPlaced(placed.id);
-          objectDrag.current = {
-            kind: "placed",
-            id: placed.id,
-            originX: placed.x,
-            originY: placed.y,
-            fromBody: true,
-            startWorld: world,
-            pushedHistory: false
-          };
-        }
+        placedMoveArmed.current = null;
+        if (placed.id !== selectedPlacedId) selectPlaced(placed.id);
         return;
       }
       const placedTitle = activeTool === "select" ? hitTestPlacedTitle(world) : undefined;
@@ -818,25 +808,29 @@ export function WallCanvas() {
     const placedUnderPointer = hitTestPlaced(world);
     const activeSource = placedUnderPointer?.project ?? project;
     const activeLocal = placedUnderPointer ? placedLocal(placedUnderPointer, world) : wallLocal(world);
-    if (placedUnderPointer) selectPlaced(placedUnderPointer.id);
-    else if (hitTestMainBody(world)) selectPlaced(null);
+    const editingId = useEditorStore.getState().selectedPlacedId;
+    if (placedUnderPointer) {
+      if (placedUnderPointer.id !== editingId) selectPlaced(placedUnderPointer.id);
+    } else if (hitTestMainBody(world) && editingId) selectPlaced(null);
 
     if (activeTool === "mapping" && activeSource.routing?.enabled && activeRouteId && !hasDragged.current) {
       const cabinet = cabinetAt(activeSource, activeLocal);
       if (cabinet) {
         addCabinetToActiveRoute(cabinet.id);
       }
-    } else if (activeTool === "power" && activeSource.power?.enabled && !hasDragged.current) {
+    } else if (activeTool === "power" && !hasDragged.current) {
       const cabinet = cabinetAt(activeSource, activeLocal);
       selectPowerCabinet(cabinet?.id ?? null);
-      if (cabinet && activePowerRouteId) {
+      if (cabinet && activePowerRouteId && activeSource.power?.enabled) {
         addCabinetToActivePowerLoop(cabinet.id);
       }
     } else if (activeTool === "select") {
       if (selectionRect && hasDragged.current) {
         const placed = hitTestPlaced({ x: selectionRect.x, y: selectionRect.y });
-        if (placed) selectPlaced(placed.id);
-        else selectPlaced(null);
+        const currentPlacedId = useEditorStore.getState().selectedPlacedId;
+        if (placed) {
+          if (placed.id !== currentPlacedId) selectPlaced(placed.id);
+        } else if (currentPlacedId) selectPlaced(null);
         const localRect = placed
           ? (() => {
               const origin = placedLocal(placed, { x: selectionRect.x, y: selectionRect.y });
@@ -902,7 +896,7 @@ export function WallCanvas() {
               ? "Drag to draw a line. Change the color and thickness in Annotations."
             : activeTool === "shape"
               ? "Drag to draw the selected shape."
-              : "Drag a wall's name to move it. Press Esc to leave move mode and select modules."}
+              : "Drag across a wall to select modules. Drag a wall's name to move it."}
         </div>
       </div>
     </div>
@@ -962,13 +956,15 @@ function paintWall(
   if (routing.enabled) drawReceivingCardRoutes(ctx, routing.routes, cabinetsOnWall, activeRouteId, routing.showLabels, zoom);
   if (power.enabled) {
     drawPowerLoopRoutes(ctx, power.routes, cabinetsOnWall, activePowerRouteId, power.showLabels, zoom);
+  }
+  if (power.showSupplyBadges) {
     drawPowerSupplyBadges(
       ctx,
-      sourceCabinets,
+      cabinetsOnWall,
       power.cabinetSupplies,
       power.defaultSuppliesPerCabinet,
       selectedPowerCabinetId,
-      power.showSupplyBadges,
+      true,
       zoom
     );
   }

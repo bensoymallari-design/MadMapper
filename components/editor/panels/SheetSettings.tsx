@@ -204,12 +204,11 @@ export function SheetSettingsPanel() {
                   className="mb-2 block w-full text-left text-xs text-slate-200"
                   onClick={() => {
                     selectPlaced(placed.id);
-                    window.dispatchEvent(new CustomEvent("led-wall-arm-move", { detail: placed.id }));
                   }}
                 >
                   {placed.name}
                 </button>
-                <p className="mb-2 text-xs text-slate-500">Drag the wall name to move it. Press Esc to leave move mode and select modules. Drag a corner to resize.</p>
+                <p className="mb-2 text-xs text-slate-500">Drag across its modules to select them for a manual cabinet. Drag the wall name to move it, or a corner to resize.</p>
                 <div className="grid grid-cols-2 gap-2">
                   <FieldGroup label="X">
                     <NumberInput allowNegative value={roundMm(placed.x)} onValueChange={(x) => updatePlacedProject(placed.id, { x: roundMm(x) })} />

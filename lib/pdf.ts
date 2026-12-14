@@ -202,9 +202,7 @@ function drawDiagram(
     const moduleColor = project.display.rainbowGradient ? getRainbowModuleColor(module, project.wall) : module.color;
     const rgb = hexToRgb(disabled ? "#111827" : moduleColor);
     doc.setFillColor(rgb.r, rgb.g, rgb.b);
-    doc.setDrawColor(30, 41, 59);
-    doc.setLineWidth(0.08);
-    doc.rect(x + visible.x * scale, y + visible.y * scale, Math.max(visible.width * scale, 0.05), Math.max(visible.height * scale, 0.05), "FD");
+    doc.rect(x + visible.x * scale, y + visible.y * scale, Math.max(visible.width * scale, 0.05), Math.max(visible.height * scale, 0.05), "F");
     if (options.showModuleNumbers && !disabled) {
       const label = module.customLabel || module.number;
       const boxW = visible.width * scale;
@@ -223,6 +221,8 @@ function drawDiagram(
       }
     }
   });
+
+  strokeModuleLattice(doc, modules, project, x, y, scale);
 
   doc.setDrawColor(15, 23, 42);
   doc.setLineWidth(0.35);
@@ -248,13 +248,49 @@ function drawDiagram(
     drawReceivingCardRoutes(doc, project, cabinetsOnWall(project), x, y, scale);
   }
 
-  if (options.showPower && project.power?.enabled) {
+  if (project.power?.showSupplyBadges || (options.showPower && project.power?.enabled)) {
     drawPowerLoops(doc, project, cabinetsOnWall(project), x, y, scale);
   }
 
   if (options.showAnnotations && options.includeAnnotations !== false) {
     drawAnnotations(doc, project.annotations ?? [], x, y, scale);
   }
+}
+
+function strokeModuleLattice(
+  doc: jsPDF,
+  modules: LedWallProject["modules"],
+  project: LedWallProject,
+  x: number,
+  y: number,
+  scale: number
+) {
+  const xs = new Set<number>();
+  const ys = new Set<number>();
+  const edge = (value: number) => Math.round(value * 1000) / 1000;
+  modules.forEach((module) => {
+    const visible = clipRectToWall(module, project.wall);
+    if (!visible) return;
+    xs.add(edge(visible.x));
+    xs.add(edge(visible.x + visible.width));
+    ys.add(edge(visible.y));
+    ys.add(edge(visible.y + visible.height));
+  });
+  const sortedX = [...xs].sort((left, right) => left - right);
+  const sortedY = [...ys].sort((left, right) => left - right);
+  if (sortedX.length < 2 || sortedY.length < 2) return;
+  const left = sortedX[0];
+  const right = sortedX[sortedX.length - 1];
+  const top = sortedY[0];
+  const bottom = sortedY[sortedY.length - 1];
+  doc.setDrawColor(30, 41, 59);
+  doc.setLineWidth(0.12);
+  sortedX.forEach((line) => {
+    doc.line(x + line * scale, y + top * scale, x + line * scale, y + bottom * scale);
+  });
+  sortedY.forEach((line) => {
+    doc.line(x + left * scale, y + line * scale, x + right * scale, y + line * scale);
+  });
 }
 
 function cabinetsOnWall(project: LedWallProject) {
@@ -357,6 +393,8 @@ function drawPowerLoops(
       doc.text(`PSU x${count}`, badgeX + 5, badgeY + 2.4, { align: "center" });
     });
   }
+
+  if (!power.enabled) return;
 
   const byId = new Map(cabinets.map((cabinet) => [cabinet.id, cabinet]));
   power.routes.forEach((route) => {

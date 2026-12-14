@@ -61,7 +61,7 @@ export function generateProjectSvg(project: LedWallProject) {
       const label = disabled
         ? ""
         : `<text x="${x + moduleWidth / 2}" y="${y + moduleHeight / 2 + 3}" text-anchor="middle" font-size="6" fill="${project.display.moduleTextColor ?? "#e2e8f0"}">${escapeXml(module.customLabel || module.number)}</text>`;
-      return `<g><rect x="${x}" y="${y}" width="${moduleWidth}" height="${moduleHeight}" fill="${fill}" opacity="${opacity}" stroke="#1e293b" stroke-width="0.5"/>${label}</g>`;
+      return `<g><rect x="${x}" y="${y}" width="${moduleWidth}" height="${moduleHeight}" fill="${fill}" opacity="${opacity}"/>${label}</g>`;
     })
     .join("");
 
@@ -129,7 +129,7 @@ export function generateProjectSvg(project: LedWallProject) {
     routes: []
   };
 
-  const powerBadges = power.enabled && power.showSupplyBadges
+  const powerBadges = power.showSupplyBadges
     ? cabinets
         .map((cabinet) => {
           const count = Number(power.cabinetSupplies[cabinet.id] ?? power.defaultSuppliesPerCabinet);
@@ -235,6 +235,7 @@ export function generateProjectSvg(project: LedWallProject) {
   <line x1="${margin - 18}" y1="${margin}" x2="${margin - 18}" y2="${margin + project.wall.height * scale}" stroke="#94a3b8"/>
   <text transform="translate(${margin - 30},${margin + (project.wall.height * scale) / 2}) rotate(-90)" text-anchor="middle" font-size="10" fill="#cbd5e1">${project.wall.height} ${project.wall.unit}</text>
   ${moduleRects}
+  ${moduleLattice(modules, margin, margin, scale)}
   ${cabinetRects}
   ${pathLines}
   ${receiverRoutes}
@@ -285,6 +286,43 @@ function renderImages(project: LedWallProject, ox: number, oy: number, scale: nu
     .join("");
 }
 
+function moduleLattice(
+  modules: Array<{ x: number; y: number; width: number; height: number }>,
+  originX: number,
+  originY: number,
+  scale: number
+) {
+  const xs = new Set<number>();
+  const ys = new Set<number>();
+  const edge = (value: number) => Math.round(value * 1000) / 1000;
+  modules.forEach((module) => {
+    xs.add(edge(module.x));
+    xs.add(edge(module.x + module.width));
+    ys.add(edge(module.y));
+    ys.add(edge(module.y + module.height));
+  });
+  const sortedX = [...xs].sort((left, right) => left - right);
+  const sortedY = [...ys].sort((top, bottom) => top - bottom);
+  if (sortedX.length < 2 || sortedY.length < 2) return "";
+  const left = sortedX[0];
+  const right = sortedX[sortedX.length - 1];
+  const top = sortedY[0];
+  const bottom = sortedY[sortedY.length - 1];
+  const vertical = sortedX
+    .map(
+      (line) =>
+        `<line x1="${originX + line * scale}" y1="${originY + top * scale}" x2="${originX + line * scale}" y2="${originY + bottom * scale}" stroke="#1e293b" stroke-width="0.6"/>`
+    )
+    .join("");
+  const horizontal = sortedY
+    .map(
+      (line) =>
+        `<line x1="${originX + left * scale}" y1="${originY + line * scale}" x2="${originX + right * scale}" y2="${originY + line * scale}" stroke="#1e293b" stroke-width="0.6"/>`
+    )
+    .join("");
+  return `<g>${vertical}${horizontal}</g>`;
+}
+
 function renderPlacedProjects(project: LedWallProject, ox: number, oy: number, scale: number) {
   return (project.placedProjects ?? [])
     .map((placed) => {
@@ -309,11 +347,23 @@ function renderPlacedProjects(project: LedWallProject, ox: number, oy: number, s
               ? getRainbowModuleColor(module, placed.project.wall)
               : module.color
             : "#111827";
-          return `<rect x="${originX + module.x * local}" y="${originY + module.y * local}" width="${module.width * local}" height="${module.height * local}" fill="${fill}" opacity="${disabled ? 0.32 : 0.72}" stroke="#1e293b" stroke-width="0.5"/>`;
+          return `<rect x="${originX + module.x * local}" y="${originY + module.y * local}" width="${module.width * local}" height="${module.height * local}" fill="${fill}" opacity="${disabled ? 0.32 : 0.72}"/>`;
         })
         .join("");
+      const power = placed.project.power;
+      const badges = power?.showSupplyBadges
+        ? calculateCabinetLayout(placed.project.wall, placed.project.module, placed.project.cabinet)
+            .map((cabinet) => {
+              const count = Number(power.cabinetSupplies[cabinet.id] ?? power.defaultSuppliesPerCabinet);
+              if (!Number.isFinite(count) || count <= 0) return "";
+              const badgeX = originX + (cabinet.x + cabinet.width) * local - 36;
+              const badgeY = originY + cabinet.y * local + 6;
+              return `<g><rect x="${badgeX}" y="${badgeY}" width="28" height="12" fill="#7c2d12" stroke="#fed7aa" stroke-width="0.6"/><text x="${badgeX + 14}" y="${badgeY + 8}" text-anchor="middle" font-size="6" fill="#fff7ed">PSU x${count}</text></g>`;
+            })
+            .join("")
+        : "";
       const annotations = (placed.project.annotations ?? []).map((annotation) => renderAnnotation(annotation, originX, originY, local)).join("");
-      return `<g>${moduleRects}<text x="${originX}" y="${originY - 8}" font-size="11" fill="#e0f2fe" font-family="Arial">${escapeXml(placed.name)}</text>${annotations}</g>`;
+      return `<g>${moduleRects}${moduleLattice(modules, originX, originY, local)}${badges}<text x="${originX}" y="${originY - 8}" font-size="11" fill="#e0f2fe" font-family="Arial">${escapeXml(placed.name)}</text>${annotations}</g>`;
     })
     .join("");
 }

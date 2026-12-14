@@ -87,9 +87,12 @@ export function fittedPdfPlacement(
   const contentW = Math.max(1, page.width - left - margin);
   const contentH = Math.max(1, page.height - top - bottom);
   const pdfScale = Math.min(contentW / width, contentH / height);
+  // A tall stack is limited by the page height. Split the leftover width so the
+  // walls stay centered, matching the canvas, instead of sitting on the left.
+  const extraX = Math.max(0, contentW - width * pdfScale);
   return {
     pdfScale,
-    originX: left - bounds.minX * pdfScale,
+    originX: left + extraX / 2 - bounds.minX * pdfScale,
     originY: top - bounds.minY * pdfScale
   };
 }

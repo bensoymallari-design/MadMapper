@@ -35,9 +35,9 @@ export interface PortLoadBand {
  */
 export function portLoadCoverBands(
   project: LedWallProject,
-  options: { showDimensions?: boolean; showWatermark?: boolean } = {}
+  options: { showDimensions?: boolean; showWatermark?: boolean; rowCount?: number } = {}
 ): PortLoadBand[] {
-  const cover = portLoadCoverMm(receivingPortLoads(project).length);
+  const cover = portLoadCoverMm(options.rowCount ?? receivingPortLoads(project).length);
   if (!cover) return [];
   const sheet = effectiveSheet(project);
   const page = pageSizeMm(sheet);

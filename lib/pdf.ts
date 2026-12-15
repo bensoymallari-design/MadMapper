@@ -6,6 +6,7 @@ import { calculateCabinetLayout, calculateLayoutMetrics } from "@/lib/calculatio
 import { clipRectToWall } from "@/lib/geometry";
 import { getRainbowModuleColor } from "@/lib/colors";
 import { generatePortMapping } from "@/lib/mapping";
+import { acLoopLoadsOnSheet, cabinetWattLabels, formatAmps, formatWatts, sheetBottomLoadRows, sheetSummary } from "@/lib/acLoad";
 import { fittedPdfPlacement, formatPixelCount, PORT_PIXEL_LIMIT, portLoadCoverMm, receivingPortLoads } from "@/lib/portLoad";
 import { placedScale, placedSize } from "@/lib/placement";
 import { effectiveSheet, normalizeSheet, pageFrames, pageSizeMm, readableScalePercent, worldPerPdfMm } from "@/lib/sheet";
@@ -150,7 +151,7 @@ export function exportProjectPdf(project: LedWallProject, options: PdfExportOpti
  * and the left clear for the dimension label.
  */
 function fitContentOnPage(project: LedWallProject, showDimensions: boolean, showWatermark: boolean) {
-  const cover = portLoadCoverMm(receivingPortLoads(project).length);
+  const cover = portLoadCoverMm(sheetBottomLoadRows(project));
   return fittedPdfPlacement(project, {
     showDimensions,
     showWatermark,
@@ -397,6 +398,7 @@ function drawPowerLoops(
   if (!power.enabled) return;
 
   const byId = new Map(cabinets.map((cabinet) => [cabinet.id, cabinet]));
+  const wattLabels = cabinetWattLabels(project);
   power.routes.forEach((route) => {
     const rgb = hexToRgb(route.color);
     const routeCabinets = route.cabinetIds.map((id) => byId.get(id)).filter((cabinet) => Boolean(cabinet));
@@ -419,6 +421,16 @@ function drawPowerLoops(
 
     routeCabinets.forEach((cabinet) => {
       if (!cabinet) return;
+      const watts = wattLabels.get(cabinet.id);
+      if (watts) {
+        drawWattChip(
+          doc,
+          watts,
+          x + (cabinet.x + cabinet.width / 2) * scale,
+          y + (cabinet.y + cabinet.height) * scale - 4.2,
+          cabinet.width * scale
+        );
+      }
       const markerX = x + (cabinet.x + cabinet.width / 2) * scale;
       const markerY = y + (cabinet.y + cabinet.height * 0.72) * scale;
       const badgeW = Math.max(6.2, width * 4.8);
@@ -500,10 +512,7 @@ function drawAnnotations(doc: jsPDF, annotations: CanvasAnnotation[], x: number,
 }
 
 function layoutCalculation(project: LedWallProject) {
-  const metrics = calculateLayoutMetrics(project.wall, project.module, project.modules);
-  const size = `${project.wall.width} x ${project.wall.height} ${project.wall.unit}`;
-  if (metrics.columns <= 0 || metrics.rows <= 0) return size;
-  return `${size} | ${metrics.columns} x ${metrics.rows} modules | ${metrics.wallPixelWidth} x ${metrics.wallPixelHeight} px`;
+  return sheetSummary(project);
 }
 
 const NAME_MARK = "JHON JUBEN MALLARI";
@@ -627,9 +636,34 @@ function drawPdfImages(doc: jsPDF, images: CanvasImage[], x: number, y: number, 
   });
 }
 
+function drawWattChip(doc: jsPDF, label: string, centerX: number, top: number, width: number) {
+  if (width < 8) return;
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(6);
+  const chipW = Math.min(width - 1, doc.getTextWidth(label) + 1.6);
+  const chipH = 3.1;
+  doc.setFillColor(255, 247, 237);
+  doc.setDrawColor(194, 65, 12);
+  doc.setLineWidth(0.25);
+  doc.rect(centerX - chipW / 2, top, chipW, chipH, "FD");
+  doc.setTextColor(124, 45, 18);
+  doc.text(label, centerX, top + chipH / 2, { align: "center", baseline: "middle" });
+}
+
+function drawLoadMeter(doc: jsPDF, x: number, y: number, width: number, ratio: number, alert: boolean) {
+  const used = Math.max(0, Math.min(width, width * ratio));
+  doc.setFillColor(226, 232, 240);
+  doc.roundedRect(x, y - 2.15, width, 2.4, 0.6, 0.6, "F");
+  if (used > 0) {
+    doc.setFillColor(alert ? 239 : 34, alert ? 68 : 197, alert ? 68 : 94);
+    doc.roundedRect(x, y - 2.15, Math.max(used, 0.8), 2.4, 0.6, 0.6, "F");
+  }
+}
+
 function drawPortLoadStrip(doc: jsPDF, project: LedWallProject, margin: number, pageWidth: number, pageHeight: number) {
   const loads = receivingPortLoads(project);
-  const cover = portLoadCoverMm(loads.length);
+  const acLoads = acLoopLoadsOnSheet(project);
+  const cover = portLoadCoverMm(Math.max(loads.length, acLoads.length));
   if (!cover) return;
   const top = pageHeight - cover.fromPageBottomMm;
   doc.setFillColor(248, 250, 252);
@@ -646,15 +680,36 @@ function drawPortLoadStrip(doc: jsPDF, project: LedWallProject, margin: number, 
     doc.text(label, margin, y);
     const barX = margin + 16;
     const barWidth = 32;
-    const used = Math.max(0, Math.min(barWidth, barWidth * load.ratio));
-    doc.setFillColor(226, 232, 240);
-    doc.roundedRect(barX, y - 2.15, barWidth, 2.4, 0.6, 0.6, "F");
-    if (used > 0) {
-      doc.setFillColor(alert ? 239 : 34, alert ? 68 : 197, alert ? 68 : 94);
-      doc.roundedRect(barX, y - 2.15, Math.max(used, 0.8), 2.4, 0.6, 0.6, "F");
-    }
+    drawLoadMeter(doc, barX, y, barWidth, load.ratio, alert);
     doc.setFont("helvetica", "normal");
+    doc.setTextColor(alert ? 185 : 21, alert ? 28 : 128, alert ? 28 : 61);
     doc.text(detail, barX + barWidth + 2, y);
+  });
+  acLoads.forEach((load, index) => {
+    const y = top + 1.4 + index * 4.2 + 2.4;
+    const alert = !load.wattsKnown || load.level !== "ok";
+    const note = !load.wattsKnown ? "set module watts" : load.level === "over" ? "over wire" : load.level === "near" ? "near wire" : "within wire";
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7);
+    let detail = load.wattsKnown ? `${formatAmps(load.amps)} / ${formatAmps(load.limitAmps)}  ${formatWatts(load.watts)}  ${note}` : note;
+    const barWidth = 24;
+    let detailWidth = doc.getTextWidth(detail);
+    let barX = pageWidth - margin - detailWidth - 2 - barWidth;
+    if (barX < pageWidth * 0.58) {
+      detail = load.wattsKnown ? `${formatAmps(load.amps)} / ${formatAmps(load.limitAmps)}  ${note}` : note;
+      detailWidth = doc.getTextWidth(detail);
+      barX = pageWidth - margin - detailWidth - 2 - barWidth;
+    }
+    doc.setFont("helvetica", "bold");
+    let name = load.name;
+    const nameRoom = Math.max(12, barX - 2 - pageWidth * 0.56);
+    while (name.length > 3 && doc.getTextWidth(name) > nameRoom) name = name.slice(0, -2);
+    doc.setTextColor(alert ? 185 : 154, alert ? 28 : 52, alert ? 28 : 18);
+    doc.text(name, barX - 2, y, { align: "right" });
+    drawLoadMeter(doc, barX, y, barWidth, load.ratio, alert);
+    doc.setFont("helvetica", "normal");
+    doc.setTextColor(alert ? 185 : 154, alert ? 28 : 52, alert ? 28 : 18);
+    doc.text(detail, pageWidth - margin, y, { align: "right" });
   });
 }
 

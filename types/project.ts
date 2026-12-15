@@ -189,6 +189,12 @@ export interface PowerSettings {
   showLabels: boolean;
   showSupplyBadges: boolean;
   defaultSuppliesPerCabinet: number;
+  /** Max watts of one module. A cabinet load is this times the modules in that cabinet. */
+  wattsPerModule: number;
+  /** Mains voltage for the amp calculation. Usual LED mains are 220–230 V. */
+  supplyVolts: number;
+  /** Amp rating of the AC wire on each loop. */
+  wireAmps: number;
   cabinetSupplies: Record<string, number>;
   routes: PowerLoopRoute[];
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { acLoadMessage, acLoopLoads } from "@/lib/acLoad";
 import { calculateLayoutMetrics } from "@/lib/calculations";
 import { portLoadMessage, receivingPortLoads } from "@/lib/portLoad";
 import { useEditedProject, useEditorStore } from "@/store/editorStore";
@@ -10,6 +11,9 @@ export function StatusBar() {
   const metrics = calculateLayoutMetrics(project.wall, project.module, project.modules);
   const portWarnings = receivingPortLoads(project)
     .map((load) => portLoadMessage(load))
+    .filter((message): message is string => Boolean(message));
+  const acWarnings = acLoopLoads(project)
+    .map((load) => acLoadMessage(load))
     .filter((message): message is string => Boolean(message));
 
   return (
@@ -22,6 +26,11 @@ export function StatusBar() {
       <Status label="Zoom" value={`${Math.round(view.zoom * 100)}%`} />
       <Status label="Selected" value={`${selectedModuleIds.length}`} />
       {portWarnings.map((message) => (
+        <span key={message} className="shrink-0 font-medium text-red-300">
+          {message}
+        </span>
+      ))}
+      {acWarnings.map((message) => (
         <span key={message} className="shrink-0 font-medium text-red-300">
           {message}
         </span>

@@ -91,6 +91,9 @@ export function createSampleProject(): LedWallProject {
       showLabels: true,
       showSupplyBadges: false,
       defaultSuppliesPerCabinet: 1,
+      wattsPerModule: 0,
+      supplyVolts: 230,
+      wireAmps: 16,
       cabinetSupplies: {},
       routes: []
     },
@@ -241,6 +244,9 @@ export function parseProject(json: string): LedWallProject {
       defaultSuppliesPerCabinet: 1,
       cabinetSupplies: {},
       ...parsedPower,
+      wattsPerModule: finiteNumber(parsedPower?.wattsPerModule, 0),
+      supplyVolts: finiteNumber(parsedPower?.supplyVolts, 230),
+      wireAmps: finiteNumber(parsedPower?.wireAmps, 16),
       routes: (parsedPower?.routes ?? []).map((route) => ({
         ...route,
         name: formatAcLoopLabel(route.name || "AC loop"),
@@ -250,6 +256,11 @@ export function parseProject(json: string): LedWallProject {
       }))
     }
   };
+}
+
+function finiteNumber(value: unknown, fallback: number) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
 }
 
 function normalizePlacedProject(value: Partial<PlacedProject> | null, index: number): PlacedProject | null {

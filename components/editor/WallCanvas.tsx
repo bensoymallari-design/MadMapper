@@ -17,6 +17,7 @@ import {
   type ResizeCorner,
   type SnapGuides
 } from "@/lib/placement";
+import { cabinetWattLabels, sheetBottomLoadRows } from "@/lib/acLoad";
 import { portLoadCoverBands } from "@/lib/portLoad";
 import { pageFrames, sheetBounds } from "@/lib/sheet";
 import { useEditorStore } from "@/store/editorStore";
@@ -234,7 +235,7 @@ export function WallCanvas() {
 
     drawCanvasImages(ctx, project.images ?? [], selectedImageId, view.zoom, imageCache.current, () => renderRef.current());
     drawAnnotations(ctx, project.annotations ?? [], selectedAnnotationId, view.zoom);
-    drawPortLoadCover(ctx, portLoadCoverBands(project), view.zoom);
+    drawPortLoadCover(ctx, portLoadCoverBands(project, { rowCount: sheetBottomLoadRows(project) }), view.zoom);
     drawSnapGuides(ctx, snapGuides, pageFrames(project), view.zoom);
 
     if (draftShape && (draftShape.width !== 0 || draftShape.height !== 0)) {
@@ -955,7 +956,7 @@ function paintWall(
   });
   if (routing.enabled) drawReceivingCardRoutes(ctx, routing.routes, cabinetsOnWall, activeRouteId, routing.showLabels, zoom);
   if (power.enabled) {
-    drawPowerLoopRoutes(ctx, power.routes, cabinetsOnWall, activePowerRouteId, power.showLabels, zoom);
+    drawPowerLoopRoutes(ctx, power.routes, cabinetsOnWall, activePowerRouteId, power.showLabels, cabinetWattLabels(source), zoom);
   }
   if (power.showSupplyBadges) {
     drawPowerSupplyBadges(
@@ -1313,6 +1314,7 @@ function drawPowerLoopRoutes(
   cabinets: { id: string; x: number; y: number; width: number; height: number }[],
   activePowerRouteId: string | null,
   showLabels: boolean,
+  wattLabels: Map<string, string>,
   zoom: number
 ) {
   const byId = new Map(cabinets.map((cabinet) => [cabinet.id, cabinet]));
@@ -1341,6 +1343,8 @@ function drawPowerLoopRoutes(
     });
 
     routeCabinets.forEach((cabinet) => {
+      const watts = wattLabels.get(cabinet.id);
+      if (watts) drawWattBadge(ctx, watts, cabinet, zoom);
       const anchor = powerMarkerAnchor(cabinet, zoom);
       const width = px(zoom, 22);
       const height = px(zoom, 12);
@@ -1373,6 +1377,31 @@ function drawPowerLoopRoutes(
 
     ctx.restore();
   });
+}
+
+function drawWattBadge(
+  ctx: CanvasRenderingContext2D,
+  label: string,
+  cabinet: { x: number; y: number; width: number; height: number },
+  zoom: number
+) {
+  ctx.save();
+  ctx.font = `${px(zoom, 11)}px ui-monospace, monospace`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const pad = px(zoom, 4);
+  const height = px(zoom, 16);
+  const width = Math.min(cabinet.width - px(zoom, 8), ctx.measureText(label).width + pad * 2);
+  const x = cabinet.x + cabinet.width / 2;
+  const y = cabinet.y + cabinet.height - height / 2 - px(zoom, 6);
+  ctx.fillStyle = "rgba(255, 247, 237, 0.94)";
+  ctx.strokeStyle = "#c2410c";
+  ctx.lineWidth = px(zoom, 1);
+  ctx.fillRect(x - width / 2, y - height / 2, width, height);
+  ctx.strokeRect(x - width / 2, y - height / 2, width, height);
+  ctx.fillStyle = "#7c2d12";
+  ctx.fillText(label, x, y);
+  ctx.restore();
 }
 
 function powerAnchor(cabinet: { x: number; y: number; width: number; height: number }) {

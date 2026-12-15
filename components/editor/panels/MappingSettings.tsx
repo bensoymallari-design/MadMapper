@@ -1,6 +1,7 @@
 "use client";
 
 import { Route } from "lucide-react";
+import { acLoadMessage, acLoopLoads, formatAmps, formatWatts, type AcLoad } from "@/lib/acLoad";
 import { formatAcLoopLabel } from "@/lib/annotations";
 import { formatPixelCount, PORT_PIXEL_LIMIT, portLoadMessage, receivingPortLoads, type PortLoad } from "@/lib/portLoad";
 import { Button } from "@/components/ui/Button";
@@ -42,6 +43,9 @@ export function MappingSettingsPanel() {
     showLabels: true,
     showSupplyBadges: false,
     defaultSuppliesPerCabinet: 1,
+    wattsPerModule: 0,
+    supplyVolts: 230,
+    wireAmps: 16,
     cabinetSupplies: {},
     routes: []
   };
@@ -50,6 +54,10 @@ export function MappingSettingsPanel() {
     : power.defaultSuppliesPerCabinet;
   const portLoads = receivingPortLoads(project);
   const loadByPort = new Map(portLoads.map((load) => [load.port, load]));
+  const acLoads = acLoopLoads(project);
+  const acLoadByRoute = new Map(acLoads.map((load) => [load.id, load]));
+  const volts = power.supplyVolts > 0 ? power.supplyVolts : 230;
+  const wireAmps = power.wireAmps > 0 ? power.wireAmps : 16;
 
   return (
     <section className="space-y-5">
@@ -206,9 +214,21 @@ export function MappingSettingsPanel() {
         <FieldGroup label="Default PSU per cabinet">
           <NumberInput value={power.defaultSuppliesPerCabinet} onValueChange={(value) => updatePower({ defaultSuppliesPerCabinet: value })} />
         </FieldGroup>
+        <div className="grid grid-cols-3 gap-2">
+          <FieldGroup label="W / module">
+            <NumberInput value={power.wattsPerModule} onValueChange={(wattsPerModule) => updatePower({ wattsPerModule })} />
+          </FieldGroup>
+          <FieldGroup label="Volts">
+            <NumberInput value={power.supplyVolts} min={1} onValueChange={(supplyVolts) => updatePower({ supplyVolts })} />
+          </FieldGroup>
+          <FieldGroup label="Wire amps">
+            <NumberInput value={power.wireAmps} min={1} onValueChange={(wireAmps) => updatePower({ wireAmps })} />
+          </FieldGroup>
+        </div>
         <div className="rounded-lg border border-orange-500/30 bg-orange-950/20 p-3 text-xs text-orange-100">
-          Start an AC loop, then click cabinets in the order the mains power jumps cabinet-to-cabinet. Click a cabinet in AC loop mode to edit
-          how many PSUs are mounted in that cabinet. Use Show PSU count badges to show or hide PSU x1/x2/x3 labels while building the layout.
+          Start an AC loop, then click cabinets in the order the mains power jumps cabinet-to-cabinet. A cabinet load is its module count times
+          the max watts of one module, so 6 modules at 30 W is 180 W. Each loop is checked against the AC wire, usually 16 A at 220–230 V.
+          At {volts} V this wire carries {formatWatts(wireAmps * volts)}.
         </div>
         <div className="grid grid-cols-2 gap-2">
           <Button variant={activePowerRouteId ? "primary" : "secondary"} onClick={startPowerLoopRoute}>
@@ -254,8 +274,17 @@ export function MappingSettingsPanel() {
           {power.routes.length === 0 ? (
             <div className="text-xs text-slate-500">No AC loops yet.</div>
           ) : (
-            power.routes.map((route) => (
-              <div key={route.id} className="rounded-lg border border-orange-900/60 bg-orange-950/20 p-2 text-xs text-orange-100">
+            power.routes.map((route) => {
+              const load = acLoadByRoute.get(route.id);
+              const warning = load ? acLoadMessage(load) : null;
+              const over = Boolean(load?.wattsKnown && load.level !== "ok");
+              return (
+              <div
+                key={route.id}
+                className={`rounded-lg border p-2 text-xs text-orange-100 ${
+                  over ? "border-red-500/70 bg-red-950/40" : "border-orange-900/60 bg-orange-950/20"
+                }`}
+              >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold">{formatAcLoopLabel(route.name)}</span>
                   <div className="flex items-center gap-2">
@@ -271,7 +300,26 @@ export function MappingSettingsPanel() {
                 </div>
                 <div className="mt-1 text-orange-200/70">
                   {route.cabinetIds.length} cabinet{route.cabinetIds.length === 1 ? "" : "s"} in AC loop
+                  {load && load.cabinets.length > 0
+                    ? ` · ${load.modules} module${load.modules === 1 ? "" : "s"}${
+                        load.wattsKnown ? ` · ${formatWatts(load.watts)} · ${formatAmps(load.amps)}` : ""
+                      }`
+                    : ""}
                 </div>
+                {load && load.cabinets.length > 0 ? (
+                  <div className="mt-2 space-y-1 text-orange-100/90">
+                    {load.cabinets.map((cabinet) => (
+                      <div key={cabinet.id}>
+                        {cabinet.label}
+                        {load.wattsKnown
+                          ? ` · ${cabinet.modules} × ${formatWatts(power.wattsPerModule)} = ${formatWatts(cabinet.watts)}`
+                          : ` · ${cabinet.modules} module${cabinet.modules === 1 ? "" : "s"}`}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+                {load && load.cabinets.length > 0 ? <AcLoadBar load={load} /> : null}
+                {warning ? <p className="mt-1 leading-snug text-red-200">{warning}</p> : null}
                 <div className="mt-2 grid grid-cols-1 gap-2">
                   <FieldGroup label="Start label">
                     <TextInput
@@ -287,7 +335,8 @@ export function MappingSettingsPanel() {
                   </FieldGroup>
                 </div>
               </div>
-            ))
+              );
+            })
           )}
         </div>
       </div>
@@ -387,6 +436,30 @@ export function MappingSettingsPanel() {
         </FieldGroup>
       </div>
     </section>
+  );
+}
+
+function AcLoadBar({ load }: { load: AcLoad }) {
+  const width = Math.min(100, Math.max(0, load.ratio * 100));
+  const red = load.wattsKnown && load.level !== "ok";
+  return (
+    <div className="mt-2">
+      <div className="mb-1 flex items-center justify-between gap-2 text-[10px] text-orange-200/80">
+        <span>Wire load</span>
+        <span className={red ? "font-semibold text-red-200" : "text-orange-50"}>
+          {load.wattsKnown ? `${formatAmps(load.amps)} / ${formatAmps(load.limitAmps)}` : "Set W / module"}
+        </span>
+      </div>
+      <div
+        className="h-2 overflow-hidden rounded-full bg-slate-800"
+        role="meter"
+        aria-valuemin={0}
+        aria-valuemax={load.limitAmps}
+        aria-valuenow={load.wattsKnown ? load.amps : 0}
+      >
+        <div className={`h-full rounded-full ${red ? "bg-red-500" : "bg-emerald-500"}`} style={{ width: `${load.wattsKnown ? width : 0}%` }} />
+      </div>
+    </div>
   );
 }
 

@@ -3,6 +3,7 @@ import { calculateCabinetLayout, calculateLayoutMetrics } from "@/lib/calculatio
 import { getRainbowModuleColor } from "@/lib/colors";
 import { clipRectToWall } from "@/lib/geometry";
 import { generatePortMapping } from "@/lib/mapping";
+import { acLoopLoadsOnSheet, cabinetWattLabels, formatAmps, formatWatts, sheetSummary } from "@/lib/acLoad";
 import { formatPixelCount, PORT_PIXEL_LIMIT, receivingPortLoads } from "@/lib/portLoad";
 import { pageFrames, sheetBounds } from "@/lib/sheet";
 import type { CanvasAnnotation, LedWallProject } from "@/types/project";
@@ -17,9 +18,11 @@ export function generateProjectSvg(project: LedWallProject) {
   const titleBlock = Math.max(titleStyle.fontSize, titleOffset + titleLines.length * titleStyle.fontSize * 1.3);
   const statsY = 34 + titleBlock + 8;
   const portLoads = receivingPortLoads(project);
+  const acLoads = acLoopLoadsOnSheet(project);
   const bounds = sheetBounds(project);
   const pad = 48;
-  const header = Math.max(110, statsY + 20 + portLoads.length * 18 + (portLoads.length > 0 ? 32 : 0));
+  const loadRows = Math.max(portLoads.length, acLoads.length);
+  const header = Math.max(110, statsY + 20 + loadRows * 18 + (loadRows > 0 ? 32 : 0));
   const minX = Math.min(0, bounds.minX);
   const minY = Math.min(0, bounds.minY);
   const wallScale = Number(project.sheet.wallScale);
@@ -141,6 +144,7 @@ export function generateProjectSvg(project: LedWallProject) {
         .join("")
     : "";
 
+  const wattLabels = cabinetWattLabels(project);
   const powerRoutes = power.enabled
     ? power.routes
         .map((route) => {
@@ -168,7 +172,11 @@ export function generateProjectSvg(project: LedWallProject) {
               if (!cabinet) return "";
               const x = margin + (cabinet.x + cabinet.width / 2) * scale;
               const y = margin + (cabinet.y + cabinet.height * 0.72) * scale - 12;
-              return `<g><rect x="${x - 8}" y="${y - 5}" width="16" height="10" fill="${route.color}" stroke="#fff7ed" stroke-width="0.7"/><text x="${x}" y="${y + 2.5}" text-anchor="middle" font-size="5" fill="#ffffff">AC</text></g>`;
+              const watts = wattLabels.get(cabinet.id);
+              const watt = watts
+                ? `<g><rect x="${x - 16}" y="${margin + (cabinet.y + cabinet.height) * scale - 16}" width="32" height="12" fill="#fff7ed" stroke="#c2410c" stroke-width="0.6"/><text x="${x}" y="${margin + (cabinet.y + cabinet.height) * scale - 8}" text-anchor="middle" font-size="6" fill="#7c2d12">${escapeXml(watts)}</text></g>`
+                : "";
+              return `<g><rect x="${x - 8}" y="${y - 5}" width="16" height="10" fill="${route.color}" stroke="#fff7ed" stroke-width="0.7"/><text x="${x}" y="${y + 2.5}" text-anchor="middle" font-size="5" fill="#ffffff">AC</text>${watt}</g>`;
             })
             .join("");
           const first = routeCabinets[0];
@@ -226,8 +234,9 @@ export function generateProjectSvg(project: LedWallProject) {
   <rect width="100%" height="100%" fill="#020617"/>
   <text x="${pad}" y="20" font-size="11" fill="#7dd3fc" font-family="Arial">LED WALL MAPPING</text>
   <text x="${titleX}" y="${34 + titleOffset}" font-size="${titleStyle.fontSize}" fill="${titleStyle.color}" font-family="${escapeXml(titleStyle.fontFamily)}" text-anchor="${titleAnchor}">${titleSpans}</text>
-  <text x="${pad}" y="${statsY}" font-size="10" fill="#94a3b8" font-family="Arial">${project.wall.width} x ${project.wall.height} ${project.wall.unit} | ${metrics.columns} x ${metrics.rows} modules | ${metrics.wallPixelWidth} x ${metrics.wallPixelHeight} px</text>
+  <text x="${pad}" y="${statsY}" font-size="10" fill="#94a3b8" font-family="Arial">${escapeXml(sheetSummary(project))}</text>
   ${renderPortLoads(portLoads, pad, statsY)}
+  ${renderAcLoads(acLoads, width, statsY)}
   ${renderPageFrames(project, ox, oy, scale)}
   <g transform="${wallShift}">
   <line x1="${margin}" y1="${margin - 18}" x2="${margin + project.wall.width * scale}" y2="${margin - 18}" stroke="#94a3b8"/>
@@ -246,6 +255,24 @@ export function generateProjectSvg(project: LedWallProject) {
   ${renderImages(project, ox, oy, scale)}
   ${annotationMarkup}
 </svg>`;
+}
+
+function renderAcLoads(loads: ReturnType<typeof acLoopLoadsOnSheet>, width: number, statsY: number) {
+  return loads
+    .map((load, index) => {
+      const y = statsY + 16 + index * 18;
+      const alert = !load.wattsKnown || load.level !== "ok";
+      const fill = alert ? "#ef4444" : "#22c55e";
+      const text = alert ? "#fecaca" : "#fed7aa";
+      const note = !load.wattsKnown ? "set module watts" : load.level === "over" ? "over wire" : load.level === "near" ? "near wire" : "within wire";
+      const detail = load.wattsKnown ? `${formatAmps(load.amps)} / ${formatAmps(load.limitAmps)} ${formatWatts(load.watts)} ${note}` : note;
+      const barWidth = 92;
+      const used = Math.max(0, Math.min(barWidth, barWidth * load.ratio));
+      const right = width - 24;
+      const barX = right - 220;
+      return `<g><text x="${barX - 8}" y="${y}" text-anchor="end" font-size="10" fill="${text}" font-family="Arial">${escapeXml(load.name)}</text><rect x="${barX}" y="${y - 8}" width="${barWidth}" height="8" rx="2" fill="#1e293b"/><rect x="${barX}" y="${y - 8}" width="${used}" height="8" rx="2" fill="${fill}"/><text x="${barX + barWidth + 8}" y="${y}" font-size="10" fill="${text}" font-family="Arial">${escapeXml(detail)}</text></g>`;
+    })
+    .join("");
 }
 
 function renderPortLoads(loads: ReturnType<typeof receivingPortLoads>, pad: number, statsY: number) {

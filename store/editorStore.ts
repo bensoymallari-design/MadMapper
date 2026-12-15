@@ -1086,6 +1086,9 @@ function getDefaultPower(): PowerSettings {
     showLabels: true,
     showSupplyBadges: false,
     defaultSuppliesPerCabinet: 1,
+    wattsPerModule: 0,
+    supplyVolts: 230,
+    wireAmps: 16,
     cabinetSupplies: {},
     routes: []
   };

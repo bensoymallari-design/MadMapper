@@ -44,6 +44,7 @@ interface EditorState {
   activeRouteId: string | null;
   activePowerRouteId: string | null;
   selectedPowerCabinetId: string | null;
+  selectedManualCabinetId: string | null;
   selectedAnnotationId: string | null;
   selectedImageId: string | null;
   selectedPlacedId: string | null;
@@ -62,6 +63,8 @@ interface EditorState {
   createManualCabinetFromSelection: () => void;
   deleteManualCabinet: (cabinetId: string) => void;
   clearManualCabinets: () => void;
+  selectManualCabinet: (cabinetId: string | null) => void;
+  clearSelectedManualCabinet: () => void;
   updateMapping: (settings: Partial<MappingSettings>) => void;
   updateRouting: (settings: Partial<Omit<RoutingSettings, "routes">>) => void;
   updatePower: (settings: Partial<Omit<PowerSettings, "routes" | "cabinetSupplies">>) => void;
@@ -135,6 +138,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
   activeRouteId: null,
   activePowerRouteId: null,
   selectedPowerCabinetId: null,
+  selectedManualCabinetId: null,
   selectedAnnotationId: null,
   selectedImageId: null,
   selectedPlacedId: null,
@@ -238,7 +242,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       };
     }),
 
-  deleteManualCabinet: (cabinetId) =>
+  deleteManualCabinet: (cabinetId) => {
     setWithHistory(set, get, (project) => ({
       ...project,
       cabinet: {
@@ -246,7 +250,17 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         customCabinets: (project.cabinet.customCabinets ?? []).filter((cabinet) => cabinet.id !== cabinetId)
       },
       updatedAt: new Date().toISOString()
-    })),
+    }));
+    if (get().selectedManualCabinetId === cabinetId) set({ selectedManualCabinetId: null });
+  },
+
+  selectManualCabinet: (selectedManualCabinetId) => set({ selectedManualCabinetId }),
+
+  clearSelectedManualCabinet: () => {
+    const cabinetId = get().selectedManualCabinetId;
+    if (!cabinetId) return;
+    get().deleteManualCabinet(cabinetId);
+  },
 
   clearManualCabinets: () =>
     setWithHistory(set, get, (project) => ({
@@ -351,7 +365,14 @@ export const useEditorStore = create<EditorState>((set, get) => ({
     set({ selectedImageId, selectedAnnotationId: null, selectedPlacedId: null, selectedMainWall: false, selectedModuleIds: [] }),
 
   selectPlaced: (selectedPlacedId) =>
-    set({ selectedPlacedId, selectedAnnotationId: null, selectedImageId: null, selectedMainWall: false, selectedModuleIds: [] }),
+    set({
+      selectedPlacedId,
+      selectedAnnotationId: null,
+      selectedImageId: null,
+      selectedMainWall: false,
+      selectedModuleIds: [],
+      selectedManualCabinetId: null
+    }),
 
   selectMainWall: (selectedMainWall) =>
     set({
@@ -359,7 +380,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       selectedPlacedId: selectedMainWall ? null : get().selectedPlacedId,
       selectedAnnotationId: selectedMainWall ? null : get().selectedAnnotationId,
       selectedImageId: selectedMainWall ? null : get().selectedImageId,
-      selectedModuleIds: selectedMainWall ? [] : get().selectedModuleIds
+      selectedModuleIds: selectedMainWall ? [] : get().selectedModuleIds,
+      selectedManualCabinetId: selectedMainWall ? null : get().selectedManualCabinetId
     }),
 
   addAnnotation: (draft) => {
@@ -883,6 +905,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       activeRouteId: null,
       activePowerRouteId: null,
       selectedPowerCabinetId: null,
+      selectedManualCabinetId: null,
       selectedAnnotationId: null,
       past: [...state.past.slice(-HISTORY_LIMIT + 1), cloneProject(state.project)],
       future: []
@@ -895,6 +918,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
       activeRouteId: null,
       activePowerRouteId: null,
       selectedPowerCabinetId: null,
+      selectedManualCabinetId: null,
       selectedAnnotationId: null,
       past: [...state.past.slice(-HISTORY_LIMIT + 1), cloneProject(state.project)],
       future: []
@@ -927,6 +951,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         activeRouteId: null,
         activePowerRouteId: null,
         selectedPowerCabinetId: null,
+        selectedManualCabinetId: null,
         selectedAnnotationId: null,
         selectedImageId: null,
         selectedPlacedId: null,
@@ -946,6 +971,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         activeRouteId: null,
         activePowerRouteId: null,
         selectedPowerCabinetId: null,
+        selectedManualCabinetId: null,
         selectedAnnotationId: null,
         selectedImageId: null,
         selectedPlacedId: null,

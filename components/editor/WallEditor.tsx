@@ -58,7 +58,9 @@ export function WallEditor() {
         selectAll();
       } else if (event.key === "Escape") {
         clearSelection();
-        useEditorStore.getState().selectAnnotation(null);
+        const state = useEditorStore.getState();
+        state.selectAnnotation(null);
+        state.selectManualCabinet(null);
       } else if (event.key === "Delete" || event.key === "Backspace") {
         const state = useEditorStore.getState();
         if (state.selectedAnnotationId) {
@@ -69,6 +71,11 @@ export function WallEditor() {
         if (state.selectedImageId) {
           event.preventDefault();
           state.deleteImage(state.selectedImageId);
+          return;
+        }
+        if (state.selectedManualCabinetId && state.selectedModuleIds.length === 0) {
+          event.preventDefault();
+          state.clearSelectedManualCabinet();
           return;
         }
         if (state.selectedModuleIds.length > 0) {

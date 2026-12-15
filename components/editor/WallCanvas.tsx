@@ -70,6 +70,8 @@ export function WallCanvas() {
     activePowerRouteId,
     selectedPowerCabinetId,
     selectPowerCabinet,
+    selectedManualCabinetId,
+    selectManualCabinet,
     selectedAnnotationId,
     selectedImageId,
     selectedPlacedId,
@@ -203,7 +205,8 @@ export function WallCanvas() {
       selectedPlacedId ? new Set() : new Set(selectedModuleIds),
       selectedPlacedId ? null : activeRouteId,
       selectedPlacedId ? null : activePowerRouteId,
-      selectedPlacedId ? null : selectedPowerCabinetId
+      selectedPlacedId ? null : selectedPowerCabinetId,
+      selectedPlacedId ? null : selectedManualCabinetId
     );
     ctx.restore();
     if ((selectedMainWall || handleHover === "main") && mainBox.width > 0 && mainBox.height > 0) {
@@ -223,7 +226,8 @@ export function WallCanvas() {
         editing ? new Set(selectedModuleIds) : new Set(),
         editing ? activeRouteId : null,
         editing ? activePowerRouteId : null,
-        editing ? selectedPowerCabinetId : null
+        editing ? selectedPowerCabinetId : null,
+        editing ? selectedManualCabinetId : null
       );
       drawAnnotations(ctx, placed.project.annotations ?? [], editing ? selectedAnnotationId : null, view.zoom * scale);
       ctx.restore();
@@ -825,6 +829,10 @@ export function WallCanvas() {
       if (cabinet && activePowerRouteId && activeSource.power?.enabled) {
         addCabinetToActivePowerLoop(cabinet.id);
       }
+    } else if (activeTool === "cabinet" && !hasDragged.current) {
+      const cabinet = cabinetAt(activeSource, activeLocal);
+      const manualIds = new Set((activeSource.cabinet.customCabinets ?? []).map((item) => item.id));
+      selectManualCabinet(cabinet && activeSource.cabinet.mode === "manual" && manualIds.has(cabinet.id) ? cabinet.id : null);
     } else if (activeTool === "select") {
       if (selectionRect && hasDragged.current) {
         const placed = hitTestPlaced({ x: selectionRect.x, y: selectionRect.y });
@@ -911,7 +919,8 @@ function paintWall(
   selectedIds: Set<string>,
   activeRouteId: string | null,
   activePowerRouteId: string | null,
-  selectedPowerCabinetId: string | null
+  selectedPowerCabinetId: string | null,
+  selectedManualCabinetId: string | null
 ) {
   const metrics = calculateLayoutMetrics(source.wall, source.module, source.modules);
   const sourceCabinets = calculateCabinetLayout(source.wall, source.module, source.cabinet);
@@ -945,7 +954,9 @@ function paintWall(
   if (source.display.showCabinets) {
     sourceCabinets.forEach((cabinet) => {
       const visible = clipRectToWall(cabinet, source.wall);
-      if (visible) drawCabinet(ctx, visible, zoom);
+      if (!visible) return;
+      drawCabinet(ctx, visible, zoom);
+      if (cabinet.id === selectedManualCabinetId) drawSelectedCabinet(ctx, visible, zoom);
     });
   }
   if (source.display.showDataPaths && source.mapping.enabled) drawDataPaths(ctx, mapped, modules, zoom);
@@ -975,6 +986,28 @@ function paintWall(
   ctx.textAlign = "left";
   ctx.textBaseline = "bottom";
   ctx.fillText(source.projectName || "Untitled LED Wall", 0, -8 / zoom);
+  ctx.restore();
+}
+
+function drawSelectedCabinet(ctx: CanvasRenderingContext2D, cabinet: { x: number; y: number; width: number; height: number }, zoom: number) {
+  ctx.save();
+  ctx.strokeStyle = "#f59e0b";
+  ctx.lineWidth = Math.max(6 / zoom, 4);
+  ctx.setLineDash([]);
+  ctx.strokeRect(cabinet.x, cabinet.y, cabinet.width, cabinet.height);
+  const label = "Selected";
+  ctx.font = `600 ${Math.max(16 / zoom, 14)}px sans-serif`;
+  const pad = 6 / zoom;
+  const textWidth = ctx.measureText(label).width;
+  const chipH = Math.max(20 / zoom, 16);
+  const chipX = cabinet.x + 8 / zoom;
+  const chipY = cabinet.y + 8 / zoom;
+  ctx.fillStyle = "rgba(120, 53, 15, 0.94)";
+  ctx.fillRect(chipX, chipY, textWidth + pad * 2, chipH);
+  ctx.fillStyle = "#ffedd5";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, chipX + pad, chipY + chipH / 2);
   ctx.restore();
 }
 

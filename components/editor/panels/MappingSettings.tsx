@@ -25,7 +25,9 @@ export function MappingSettingsPanel() {
     updateCabinet,
     createManualCabinetFromSelection,
     deleteManualCabinet,
-    clearManualCabinets,
+    selectedManualCabinetId,
+    selectManualCabinet,
+    clearSelectedManualCabinet,
     updateNumbering,
     startReceivingCardRoute,
     finishReceivingCardRoute,
@@ -378,32 +380,43 @@ export function MappingSettingsPanel() {
           </SelectInput>
         </FieldGroup>
         <div className="rounded-lg border border-slate-700 bg-slate-950/70 p-3 text-xs text-slate-400">
-          Select any group of modules on the canvas, then create a manual cabinet from that exact area. Manual mode supports different cabinet
-          sizes in the same wall.
+          Select modules and create a cabinet for that area. To change one cabinet, click it with the Cabinet tool or in the list, then Clear
+          selected. The other cabinets stay, so you can draw a new one only where you need it.
         </div>
         <div className="grid grid-cols-2 gap-2">
           <Button size="sm" variant="primary" disabled={selectedModuleIds.length === 0} onClick={createManualCabinetFromSelection}>
             Create from selection
           </Button>
-          <Button size="sm" variant="danger" disabled={(project.cabinet.customCabinets ?? []).length === 0} onClick={clearManualCabinets}>
-            Clear manual
+          <Button size="sm" variant="danger" disabled={!selectedManualCabinetId} onClick={clearSelectedManualCabinet}>
+            Clear selected
           </Button>
         </div>
         {(project.cabinet.customCabinets ?? []).length > 0 && (
           <div className="space-y-2">
-            {(project.cabinet.customCabinets ?? []).map((cabinet, index) => (
-              <div key={cabinet.id} className="rounded-lg border border-slate-800 bg-slate-950/60 p-2 text-xs text-slate-300">
+            {(project.cabinet.customCabinets ?? []).map((cabinet, index) => {
+              const selected = cabinet.id === selectedManualCabinetId;
+              return (
+              <div
+                key={cabinet.id}
+                className={`rounded-lg border p-2 text-xs text-slate-300 ${
+                  selected ? "border-amber-400/80 bg-amber-950/30" : "border-slate-800 bg-slate-950/60"
+                }`}
+              >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-slate-100">Manual Cabinet {index + 1}</span>
+                  <button type="button" className="font-semibold text-slate-100" onClick={() => selectManualCabinet(cabinet.id)}>
+                    Manual Cabinet {index + 1}
+                  </button>
                   <Button size="sm" variant="ghost" onClick={() => deleteManualCabinet(cabinet.id)}>
                     Delete
                   </Button>
                 </div>
                 <div className="mt-1 text-slate-500">
+                  {selected ? "Selected. Clear removes only this cabinet. " : ""}
                   {cabinet.width} x {cabinet.height} {project.wall.unit} - {cabinet.modulesWide} x {cabinet.modulesHigh} modules
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
